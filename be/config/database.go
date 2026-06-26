@@ -1,0 +1,59 @@
+package config
+
+import (
+	"fe/models"
+	"fmt"
+	"log"
+	"os"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+var DB *gorm.DB
+
+// ConnectDB membuka koneksi ke PostgreSQL (NeonDB) menggunakan DATABASE_URL dari env
+func ConnectDB() {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL belum diset di environment")
+	}
+
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		log.Fatalf("Gagal konek ke database: %v", err)
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		log.Fatalf("Gagal ambil koneksi sql.DB: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(20)
+	sqlDB.SetMaxIdleConns(10)
+
+	DB = db
+	fmt.Println("Database terhubung")
+}
+
+// RunMigrations membuat/menyesuaikan semua tabel otomatis berdasarkan struct model Go.
+// Dipanggil sekali setiap kali server start -- aman dijalankan berkali-kali (idempotent),
+// AutoMigrate hanya menambah kolom/tabel yang belum ada, tidak menghapus data.
+func RunMigrations() {
+	err := DB.AutoMigrate(
+		&models.User{},
+		&models.QuestionBank{},
+		&models.Room{},
+		&models.RoomQuestion{},
+		&models.RoomSegment{},
+		&models.SegmentQuestion{},
+		&models.RoomParticipant{},
+		&models.ParticipantAnswer{},
+		// TAMBAHAN BARU:
+		&models.TrainingSession{},
+		&models.SessionModule{},
+	)
+	if err != nil {
+		log.Fatalf("Gagal migrasi database: %v", err)
+	}
+	fmt.Println("Migrasi database selesai")
+}

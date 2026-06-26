@@ -1,0 +1,47 @@
+import { PUBLIC_API_URL } from '$env/static/public';
+
+const BASE_URL = PUBLIC_API_URL;
+
+export class ApiError extends Error {
+	status: number;
+	constructor(message: string, status: number) {
+		super(message);
+		this.status = status;
+	}
+}
+
+type RequestOptions = {
+	method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+	body?: unknown;
+	token?: string | null;
+};
+
+/**
+ * Wrapper fetch terpusat ke backend Gin.
+ * Semua respons backend mengikuti format { success, data } atau { success: false, error }.
+ */
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+	const { method = 'GET', body, token } = options;
+
+	const headers: Record<string, string> = {
+		'Content-Type': 'application/json'
+	};
+	if (token) {
+		headers['Authorization'] = `Bearer ${token}`;
+	}
+
+	const res = await fetch(`${BASE_URL}${path}`, {
+		method,
+		headers,
+		body: body ? JSON.stringify(body) : undefined
+	});
+
+	const json = await res.json().catch(() => null);
+
+	if (!res.ok || !json?.success) {
+		const message = json?.error ?? `Terjadi kesalahan (${res.status})`;
+		throw new ApiError(message, res.status);
+	}
+
+	return json.data as T;
+}

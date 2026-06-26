@@ -1,0 +1,3238 @@
+
+
+// ==========================================
+// FILE: be/middleware/auth.go
+// ==========================================
+package middleware
+
+import (
+	"fe/utils"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+// JWTAuth memvalidasi header "Authorization: Bearer <token>"
+// Jika valid, menyimpan user_id dan role ke context untuk dipakai handler selanjutnya.
+func JWTAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		header := c.GetHeader("Authorization")
+		if header == "" {
+			utils.Fail(c, http.StatusUnauthorized, "Token tidak ditemukan")
+			c.Abort()
+			return
+		}
+
+		parts := strings.SplitN(header, " ", 2)
+		if len(parts) != 2 || parts[0] != "Bearer" {
+			utils.Fail(c, http.StatusUnauthorized, "Format token tidak valid")
+			c.Abort()
+			return
+		}
+
+		claims, err := utils.ParseToken(parts[1])
+		if err != nil {
+			utils.Fail(c, http.StatusUnauthorized, "Token tidak valid atau sudah kedaluwarsa")
+			c.Abort()
+			return
+		}
+
+		c.Set("user_id", claims.UserID)
+		c.Set("role", claims.Role)
+		c.Next()
+	}
+}
+
+// RequireAdmin dipasang SETELAH JWTAuth untuk endpoint yang hanya boleh diakses admin
+func RequireAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		role := c.GetString("role")
+		if role != "admin" {
+			utils.Fail(c, http.StatusForbidden, "Akses khusus admin")
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
+
+// ==========================================
+// FILE: be/utils/random.go
+// ==========================================
+package utils
+
+import (
+	"crypto/rand"
+	"math/big"
+)
+
+// randomInt mengembalikan angka random [0, max) menggunakan crypto/rand
+// (lebih aman daripada math/rand untuk hal yang perlu unik seperti kode room)
+func randomInt(max int) int {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(max)))
+	if err != nil {
+		// fallback yang sangat jarang terjadi; tetap kembalikan nilai valid
+		return 0
+	}
+	return int(n.Int64())
+}
+
+
+// ==========================================
+// FILE: be/utils/response.go
+// ==========================================
+package utils
+
+import "github.com/gin-gonic/gin"
+
+// Respon sukses yang konsisten di semua endpoint
+func Success(c *gin.Context, code int, data interface{}) {
+	c.JSON(code, gin.H{
+		"success": true,
+		"data":    data,
+	})
+}
+
+// Respon error yang konsisten di semua endpoint
+func Fail(c *gin.Context, code int, message string) {
+	c.JSON(code, gin.H{
+		"success": false,
+		"error":   message,
+	})
+}
+
+// GenerateRoomCode membuat kode room 6 karakter alfanumerik (uppercase)
+func GenerateRoomCode() string {
+	const charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // tanpa 0/O, 1/I biar gak ambigu dibaca
+	b := make([]byte, 6)
+	for i := range b {
+		b[i] = charset[randomInt(len(charset))]
+	}
+	return string(b)
+}
+
+
+// ==========================================
+// FILE: be/utils/jwt.go
+// ==========================================
+package utils
+
+import (
+	"errors"
+	"os"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+// Claims custom yang disisipkan ke JWT
+type JWTClaims struct {
+	UserID uint64 `json:"user_id"`
+	Role   string `json:"role"`
+	jwt.RegisteredClaims
+}
+
+func getJWTSecret() []byte {
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		// Fallback hanya untuk development -- WAJIB di-set lewat env di production
+		secret = "dev-secret-change-this"
+	}
+	return []byte(secret)
+}
+
+// GenerateToken membuat JWT yang berlaku 24 jam, menyimpan user_id dan role
+func GenerateToken(userID uint64, role string) (string, error) {
+	claims := JWTClaims{
+		UserID: userID,
+		Role:   role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(getJWTSecret())
+}
+
+// ParseToken memvalidasi token dan mengembalikan claims-nya
+func ParseToken(tokenString string) (*JWTClaims, error) {
+	claims := &JWTClaims{}
+	token, err := jwt.ParseWithClaims(tokenString, claims, func(t *jwt.Token) (interface{}, error) {
+		return getJWTSecret(), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !token.Valid {
+		return nil, errors.New("token tidak valid")
+	}
+	return claims, nil
+}
+
+
+// ==========================================
+// FILE: be/utils/password.go
+// ==========================================
+package utils
+
+import "golang.org/x/crypto/bcrypt"
+
+func HashPassword(plain string) (string, error) {
+	bytes, err := bcrypt.GenerateFromPassword([]byte(plain), bcrypt.DefaultCost)
+	return string(bytes), err
+}
+
+func CheckPasswordHash(plain, hash string) bool {
+	err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(plain))
+	return err == nil
+}
+
+
+// ==========================================
+// FILE: be/models/participant.go
+// ==========================================
+package models
+
+import "time"
+
+const (
+	ParticipantStatusBelumMulai  = "belum_mulai"
+	ParticipantStatusMengerjakan = "mengerjakan"
+	ParticipantStatusSelesai     = "selesai"
+)
+
+type RoomParticipant struct {
+	ID       uint64    `gorm:"primaryKey" json:"id"`
+	RoomID   uint64    `json:"room_id"`
+	Room     Room      `gorm:"foreignKey:RoomID" json:"Room"` // <-- Kunci sinkronisasi judul materi
+	UserID   uint64    `json:"user_id"`
+	Status   string    `gorm:"type:varchar(50);default:'belajar'" json:"status"`
+	JoinedAt time.Time `gorm:"autoCreateTime" json:"joined_at"`
+}
+
+func (RoomParticipant) TableName() string {
+	return "room_participants"
+}
+
+type ParticipantAnswer struct {
+	ID             uint64    `json:"id" gorm:"primaryKey"`
+	ParticipantID  uint64    `json:"participant_id" gorm:"not null"`
+	QuestionID     uint64    `json:"question_id" gorm:"not null"`
+	SegmentID      *uint64   `json:"segment_id,omitempty"` // nil kalau room tipe induksi
+	SelectedChoice string    `json:"selected_choice" gorm:"size:1;not null"`
+	IsCorrect      bool      `json:"is_correct" gorm:"not null"`
+	AnsweredAt     time.Time `json:"answered_at"`
+}
+
+func (ParticipantAnswer) TableName() string {
+	return "participant_answers"
+}
+
+
+// ==========================================
+// FILE: be/models/room.go
+// ==========================================
+package models
+
+import "time"
+
+const (
+	RoomTypeInduksi     = "induksi"
+	RoomTypeRefreshment = "refreshment"
+
+	RoomStatusDraft   = "draft"
+	RoomStatusAktif   = "aktif"
+	RoomStatusSelesai = "selesai"
+)
+
+type Room struct {
+	ID           uint64     `json:"id" gorm:"primaryKey"`
+	Code         string     `json:"code" gorm:"size:10;not null;unique"`
+	Title        string     `json:"title" gorm:"size:150;not null"`
+	Type         string     `json:"type" gorm:"size:20;not null"` // "induksi" | "refreshment"
+	Status       string     `json:"status" gorm:"size:20;not null;default:draft"`
+	PassingScore int        `json:"passing_score" gorm:"not null;default:70"`
+	CreatedBy    *uint64    `json:"created_by,omitempty"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+}
+
+func (Room) TableName() string {
+	return "rooms"
+}
+
+// RoomQuestion: relasi soal <-> room, khusus tipe induksi (flat, tanpa segmen)
+type RoomQuestion struct {
+	ID         uint64 `json:"id" gorm:"primaryKey"`
+	RoomID     uint64 `json:"room_id" gorm:"not null"`
+	QuestionID uint64 `json:"question_id" gorm:"not null"`
+	OrderIndex int    `json:"order_index" gorm:"not null"`
+}
+
+func (RoomQuestion) TableName() string {
+	return "room_questions"
+}
+
+// RoomSegment: segmen video+soal, khusus tipe refreshment
+type RoomSegment struct {
+	ID         uint64 `json:"id" gorm:"primaryKey"`
+	RoomID     uint64 `json:"room_id" gorm:"not null"`
+	Title      string `json:"title" gorm:"size:150;not null"`
+	VideoURL   string `json:"video_url" gorm:"not null"`
+	OrderIndex int    `json:"order_index" gorm:"not null"`
+}
+
+func (RoomSegment) TableName() string {
+	return "room_segments"
+}
+
+// SegmentQuestion: relasi soal <-> segmen
+type SegmentQuestion struct {
+	ID         uint64 `json:"id" gorm:"primaryKey"`
+	SegmentID  uint64 `json:"segment_id" gorm:"not null"`
+	QuestionID uint64 `json:"question_id" gorm:"not null"`
+	OrderIndex int    `json:"order_index" gorm:"not null"`
+}
+
+func (SegmentQuestion) TableName() string {
+	return "segment_questions"
+}
+
+
+// ==========================================
+// FILE: be/models/training_session.go
+// ==========================================
+package models
+
+import "time"
+
+// TrainingSession adalah "Ruangan Kelas" yang memegang 1 Kunci Utama
+type TrainingSession struct {
+	ID        uint64    `json:"id" gorm:"primaryKey"`
+	Title     string    `json:"title" gorm:"size:150;not null"`
+	Code      string    `json:"code" gorm:"size:10;not null;unique"` // Kunci Room yang dibagikan!
+	CreatedBy *uint64   `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+func (TrainingSession) TableName() string {
+	return "training_sessions"
+}
+
+// SessionModule adalah jembatan (1 Sesi bisa punya banyak Materi/Room)
+type SessionModule struct {
+	ID        uint64 `json:"id" gorm:"primaryKey"`
+	SessionID uint64 `json:"session_id" gorm:"not null"`
+	RoomID    uint64 `json:"room_id" gorm:"not null"` // Merujuk ke ID dari tabel rooms (materi)
+}
+
+func (SessionModule) TableName() string {
+	return "session_modules"
+}
+
+
+// ==========================================
+// FILE: be/models/user.go
+// ==========================================
+package models
+
+import "time"
+
+type User struct {
+	ID           uint64    `json:"id" gorm:"primaryKey"`
+	Name         string    `json:"name" gorm:"size:100;not null"`
+	Email        string    `json:"email" gorm:"size:150;not null;unique"`
+	PasswordHash string    `json:"-" gorm:"column:password_hash;not null"`
+	Role         string    `json:"role" gorm:"size:20;not null;default:user"` // "admin" | "user"
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+func (User) TableName() string {
+	return "users"
+}
+
+const (
+	RoleAdmin = "admin"
+	RoleUser  = "user"
+)
+
+
+// ==========================================
+// FILE: be/models/question_bank.go
+// ==========================================
+package models
+
+import "time"
+
+type QuestionBank struct {
+	ID            uint64    `gorm:"primaryKey" json:"id"`
+	QuestionText  string    `gorm:"type:text;not null" json:"question_text"`
+	ChoiceA       string    `gorm:"type:text;not null" json:"choice_a"`
+	ChoiceB       string    `gorm:"type:text;not null" json:"choice_b"`
+	ChoiceC       string    `gorm:"type:text;not null" json:"choice_c"`
+	ChoiceD       string    `gorm:"type:text;not null" json:"choice_d"`
+	ChoiceE       string    `gorm:"type:text" json:"choice_e"` // <-- TAMBAHAN BARU
+	CorrectChoice string    `gorm:"type:varchar(1);not null" json:"correct_choice"`
+	ImageURL      string    `gorm:"type:text" json:"image_url"` // <-- TAMBAHAN BARU
+	CreatedBy     *uint64   `json:"created_by"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+func (QuestionBank) TableName() string {
+	return "question_bank"
+}
+
+// QuestionPublic dipakai saat soal dikirim ke peserta -> correct_choice WAJIB disembunyikan
+type QuestionPublic struct {
+	ID           uint64 `json:"id"`
+	QuestionText string `json:"question_text"`
+	ImageURL     string `json:"image_url,omitempty"`
+	ChoiceA      string `json:"choice_a"`
+	ChoiceB      string `json:"choice_b"`
+	ChoiceC      string `json:"choice_c"`
+	ChoiceD      string `json:"choice_d"`
+}
+
+func (q QuestionBank) ToPublic() QuestionPublic {
+	return QuestionPublic{
+		ID:           q.ID,
+		QuestionText: q.QuestionText,
+		ImageURL:     q.ImageURL,
+		ChoiceA:      q.ChoiceA,
+		ChoiceB:      q.ChoiceB,
+		ChoiceC:      q.ChoiceC,
+		ChoiceD:      q.ChoiceD,
+	}
+}
+
+
+// ==========================================
+// FILE: be/routes/routes.go
+// ==========================================
+package routes
+
+import (
+	"fe/handlers"
+	"fe/middleware"
+
+	"github.com/gin-gonic/gin"
+)
+
+func SetupRoutes(r *gin.Engine) {
+	// Sajikan folder uploads untuk bisa diakses gambar/videonya lewat URL statis
+	r.Static("/uploads", "./uploads")
+
+	api := r.Group("/api")
+
+	auth := api.Group("/auth")
+	{
+		auth.POST("/register", handlers.Register)
+		auth.POST("/login", handlers.Login)
+	}
+
+	// JALUR PESERTA / USER BIASA
+	authed := api.Group("")
+	authed.Use(middleware.JWTAuth())
+	{
+		authed.GET("/me", handlers.Me)
+
+		authed.POST("/sessions/join", handlers.JoinSession)
+		authed.GET("/participant/rooms", handlers.GetEnrolledRooms)
+
+		// Rute Ujian Peserta
+		authed.GET("/participant/rooms/:id", handlers.GetRoomDetailForParticipant)
+		authed.POST("/participant/rooms/:id/submit", handlers.SubmitExam)
+
+		// Rute Reset Pelatihan
+		authed.POST("/participant/rooms/reset", handlers.ResetUserTraining)
+	}
+
+	// JALUR ADMIN (Wajib Auth & Admin)
+	adminRoutes := r.Group("/api/admin")
+	adminRoutes.Use(middleware.JWTAuth())
+	adminRoutes.Use(middleware.RequireAdmin())
+	{
+		adminRoutes.POST("/questions", handlers.CreateQuestion)
+		adminRoutes.GET("/questions", handlers.GetAllQuestions)
+		adminRoutes.GET("/questions/:id", handlers.GetQuestionByID)
+		adminRoutes.DELETE("/questions/:id", handlers.DeleteQuestion)
+
+		adminRoutes.POST("/rooms", handlers.CreateRoom)
+		adminRoutes.GET("/rooms", handlers.GetAllRooms)
+		adminRoutes.POST("/rooms/:id/save-content", handlers.SaveRoomContent)
+		adminRoutes.GET("/rooms/:id/content", handlers.GetRoomContent)
+
+		// Rute Upload File
+		adminRoutes.POST("/upload-video", handlers.UploadVideo)
+		adminRoutes.POST("/upload-image", handlers.UploadImage)
+
+		adminRoutes.POST("/sessions", handlers.CreateTrainingSession)
+	}
+}
+
+
+// ==========================================
+// FILE: be/main.go
+// ==========================================
+package main
+
+import (
+	"fe/config"
+	"fe/routes"
+	"log"
+	"os"
+
+	"github.com/gin-contrib/cors"
+	"github.com/gin-gonic/gin"
+	"github.com/joho/godotenv"
+)
+
+func main() {
+	if err := godotenv.Load(); err != nil {
+		log.Println("Tidak menemukan file .env, lanjut pakai environment variable yang sudah ada")
+	}
+
+	config.ConnectDB()
+	config.RunMigrations()
+
+	r := gin.Default()
+
+	// --- KONFIGURASI CORS ---
+	corsConfig := cors.DefaultConfig()
+	corsConfig.AllowAllOrigins = true
+	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
+	corsConfig.AllowCredentials = true
+
+	r.Use(cors.New(corsConfig))
+	// -------------------------------------
+
+	// TAMBAHAN: Izinkan akses publik ke folder 'uploads' tempat video disimpan
+
+	routes.SetupRoutes(r)
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8090"
+	}
+
+	log.Printf("Server jalan di port %s", port)
+	if err := r.Run(":" + port); err != nil {
+		log.Fatalf("Server gagal jalan: %v", err)
+	}
+}
+
+
+// ==========================================
+// FILE: be/config/database.go
+// ==========================================
+package config
+
+import (
+	"fe/models"
+	"fmt"
+	"log"
+	"os"
+
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm"
+)
+
+var DB *gorm.DB
+
+// ConnectDB membuka koneksi ke PostgreSQL (NeonDB) menggunakan DATABASE_URL dari env
+func ConnectDB() {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL belum diset di environment")
+	}
+
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	if err != nil {
+		log.Fatalf("Gagal konek ke database: %v", err)
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		log.Fatalf("Gagal ambil koneksi sql.DB: %v", err)
+	}
+	sqlDB.SetMaxOpenConns(20)
+	sqlDB.SetMaxIdleConns(10)
+
+	DB = db
+	fmt.Println("Database terhubung")
+}
+
+// RunMigrations membuat/menyesuaikan semua tabel otomatis berdasarkan struct model Go.
+// Dipanggil sekali setiap kali server start -- aman dijalankan berkali-kali (idempotent),
+// AutoMigrate hanya menambah kolom/tabel yang belum ada, tidak menghapus data.
+func RunMigrations() {
+	err := DB.AutoMigrate(
+		&models.User{},
+		&models.QuestionBank{},
+		&models.Room{},
+		&models.RoomQuestion{},
+		&models.RoomSegment{},
+		&models.SegmentQuestion{},
+		&models.RoomParticipant{},
+		&models.ParticipantAnswer{},
+		// TAMBAHAN BARU:
+		&models.TrainingSession{},
+		&models.SessionModule{},
+	)
+	if err != nil {
+		log.Fatalf("Gagal migrasi database: %v", err)
+	}
+	fmt.Println("Migrasi database selesai")
+}
+
+
+// ==========================================
+// FILE: be/handlers/participant.go
+// ==========================================
+package handlers
+
+import (
+	"fe/config"
+	"fe/models"
+	"fe/utils"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// JoinSession - Peserta masuk menggunakan KODE SESI (Langsung tembus DB)
+// JoinSession - Peserta masuk menggunakan KODE SESI
+func JoinSession(c *gin.Context) {
+	var input struct {
+		Code string `json:"code" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Kode sesi harus diisi")
+		return
+	}
+
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	// 1. Cari Sesi berdasarkan Kode
+	var session models.TrainingSession
+	if err := config.DB.Where("UPPER(code) = UPPER(?)", input.Code).First(&session).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "Kode sesi pelatihan tidak valid")
+		return
+	}
+
+	// 2. Ambil semua modul (Room) yang ada di dalam sesi ini dari tabel session_modules
+	var modules []models.SessionModule
+	if err := config.DB.Where("session_id = ?", session.ID).Find(&modules).Error; err != nil || len(modules) == 0 {
+		utils.Fail(c, http.StatusInternalServerError, "Sesi ini tidak memiliki materi aktif")
+		return
+	}
+
+	tx := config.DB.Begin()
+	var joinedCount int
+
+	// 3. Masukkan peserta ke semua materi yang ada di dalam sesi tersebut
+	for _, mod := range modules {
+		var count int64
+		tx.Model(&models.RoomParticipant{}).Where("room_id = ? AND user_id = ?", mod.RoomID, uid).Count(&count)
+
+		if count == 0 { // Jika belum terdaftar di materi ini, daftarkan
+			participant := models.RoomParticipant{
+				RoomID: mod.RoomID,
+				UserID: uid,
+				Status: "belajar",
+			}
+			if err := tx.Create(&participant).Error; err != nil {
+				tx.Rollback()
+				utils.Fail(c, http.StatusInternalServerError, "Gagal mendaftar ke materi")
+				return
+			}
+			joinedCount++
+		}
+	}
+
+	tx.Commit()
+
+	if joinedCount == 0 {
+		utils.Fail(c, http.StatusBadRequest, "Anda sudah terdaftar di semua materi pada sesi ini")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Berhasil bergabung ke sesi pelatihan!"})
+}
+
+// GetEnrolledRooms - Menampilkan materi yang diikuti peserta
+func GetEnrolledRooms(c *gin.Context) {
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	var participants []models.RoomParticipant
+	// Preload "Room" akan menarik data dari models/room.go otomatis
+	if err := config.DB.Preload("Room").Where("user_id = ?", uid).Find(&participants).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal memuat materi")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, participants)
+}
+
+// GetRoomDetailForParticipant - Mengambil detail video & soal untuk peserta
+func GetRoomDetailForParticipant(c *gin.Context) {
+	roomID := c.Param("id")
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	var count int64
+	config.DB.Model(&models.RoomParticipant{}).Where("room_id = ? AND user_id = ?", roomID, uid).Count(&count)
+	if count == 0 {
+		utils.Fail(c, http.StatusForbidden, "Akses ditolak! Anda tidak terdaftar.")
+		return
+	}
+
+	var room models.Room
+	config.DB.First(&room, roomID)
+
+	var questions []models.QuestionBank
+	config.DB.Table("question_bank").
+		Select("question_bank.*").
+		Joins("join room_questions on room_questions.question_id = question_bank.id").
+		Where("room_questions.room_id = ?", roomID).
+		Order("room_questions.order_index asc").
+		Find(&questions)
+
+	var segment models.RoomSegment
+	config.DB.Where("room_id = ?", roomID).First(&segment)
+
+	utils.Success(c, http.StatusOK, gin.H{
+		"room":      room,
+		"video_url": segment.VideoURL,
+		"questions": questions,
+	})
+}
+
+// SubmitExam - Mengubah status jika peserta selesai ujian
+func SubmitExam(c *gin.Context) {
+	roomID := c.Param("id")
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	err := config.DB.Model(&models.RoomParticipant{}).
+		Where("room_id = ? AND user_id = ?", roomID, uid).
+		Update("status", "selesai").Error
+
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menyelesaikan ujian")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Ujian berhasil diselesaikan!"})
+}
+
+// ResetUserTraining - Menghapus riwayat untuk keperluan testing
+func ResetUserTraining(c *gin.Context) {
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	tx := config.DB.Begin()
+	if err := tx.Where("user_id = ?", uid).Delete(&models.RoomParticipant{}).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mereset pelatihan")
+		return
+	}
+	tx.Commit()
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Daftar pelatihan Anda berhasil di-reset!"})
+}
+
+
+// ==========================================
+// FILE: be/handlers/room.go
+// ==========================================
+package handlers
+
+import (
+	"fe/config"
+	"fe/models"
+	"fe/utils"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+// CreateRoom - Admin membuat modul materi baru
+func CreateRoom(c *gin.Context) {
+	var input struct {
+		Title string `json:"title" binding:"required"`
+		Type  string `json:"type" binding:"required,oneof=induksi refreshment"`
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	dummyCode := utils.GenerateRoomCode()
+
+	room := models.Room{
+		Title:     input.Title,
+		Type:      input.Type,
+		Status:    models.RoomStatusDraft,
+		CreatedBy: &uid,
+		Code:      dummyCode,
+	}
+
+	if err := config.DB.Create(&room).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat materi")
+		return
+	}
+
+	utils.Success(c, http.StatusCreated, room)
+}
+
+// GetAllRooms - Menampilkan semua materi
+func GetAllRooms(c *gin.Context) {
+	var rooms []models.Room
+	if err := config.DB.Order("created_at desc").Find(&rooms).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mengambil data materi")
+		return
+	}
+	utils.Success(c, http.StatusOK, rooms)
+}
+
+// SaveRoomContent - MENYIMPAN SEQUENCE (VIDEO & SOAL BERKALI-KALI)
+func SaveRoomContent(c *gin.Context) {
+	roomID := c.Param("id")
+
+	// Struktur baru menerima urutan "slides" campuran
+	var input struct {
+		Slides []struct {
+			Type string   `json:"type"` // "video" atau "question"
+			URL  string   `json:"url"`  // dipakai jika type = video
+			Data struct { // dipakai jika type = question
+				QuestionText  string `json:"question_text"`
+				ChoiceA       string `json:"choice_a"`
+				ChoiceB       string `json:"choice_b"`
+				ChoiceC       string `json:"choice_c"`
+				ChoiceD       string `json:"choice_d"`
+				ChoiceE       string `json:"choice_e"`
+				CorrectChoice string `json:"correct_choice"`
+				ImageURL      string `json:"image_url"`
+			} `json:"data"`
+		} `json:"slides"`
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Data tidak valid: "+err.Error())
+		return
+	}
+
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	var room models.Room
+	if err := config.DB.First(&room, roomID).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "Materi tidak ditemukan")
+		return
+	}
+
+	tx := config.DB.Begin()
+
+	// Bersihkan data lama
+	tx.Where("room_id = ?", room.ID).Delete(&models.RoomQuestion{})
+	tx.Where("room_id = ?", room.ID).Delete(&models.RoomSegment{})
+
+	// Simpan berdasarkan urutan Slide (Index)
+	for i, slide := range input.Slides {
+		if slide.Type == "video" {
+			seg := models.RoomSegment{
+				RoomID:     room.ID,
+				Title:      "Video Segmen",
+				VideoURL:   slide.URL,
+				OrderIndex: i, // Kunci Urutan
+			}
+			if err := tx.Create(&seg).Error; err != nil {
+				tx.Rollback()
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan segment video")
+				return
+			}
+		} else if slide.Type == "question" {
+			if slide.Data.QuestionText == "" {
+				continue
+			}
+			q := models.QuestionBank{
+				QuestionText:  slide.Data.QuestionText,
+				ChoiceA:       slide.Data.ChoiceA,
+				ChoiceB:       slide.Data.ChoiceB,
+				ChoiceC:       slide.Data.ChoiceC,
+				ChoiceD:       slide.Data.ChoiceD,
+				ChoiceE:       slide.Data.ChoiceE,
+				CorrectChoice: slide.Data.CorrectChoice,
+				ImageURL:      slide.Data.ImageURL,
+				CreatedBy:     &uid,
+			}
+			if err := tx.Create(&q).Error; err != nil {
+				tx.Rollback()
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan soal")
+				return
+			}
+
+			rq := models.RoomQuestion{
+				RoomID:     room.ID,
+				QuestionID: q.ID,
+				OrderIndex: i, // Kunci Urutan
+			}
+			if err := tx.Create(&rq).Error; err != nil {
+				tx.Rollback()
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menghubungkan soal")
+				return
+			}
+		}
+	}
+
+	tx.Commit()
+	utils.Success(c, http.StatusOK, gin.H{"message": "Sequence materi berhasil diperbarui!"})
+}
+
+// GetRoomContent - Mengembalikan data terpisah, Svelte yang merakit urutannya
+func GetRoomContent(c *gin.Context) {
+	roomID := c.Param("id")
+
+	var room models.Room
+	if err := config.DB.First(&room, roomID).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "Materi tidak ditemukan")
+		return
+	}
+
+	var segments []models.RoomSegment
+	config.DB.Where("room_id = ?", roomID).Find(&segments)
+
+	type QuestionWithOrder struct {
+		models.QuestionBank
+		OrderIndex int `json:"order_index"`
+	}
+	var questions []QuestionWithOrder
+
+	config.DB.Table("question_bank").
+		Select("question_bank.*, room_questions.order_index").
+		Joins("join room_questions on room_questions.question_id = question_bank.id").
+		Where("room_questions.room_id = ?", roomID).
+		Find(&questions)
+
+	utils.Success(c, http.StatusOK, gin.H{
+		"room":      room,
+		"segments":  segments,
+		"questions": questions,
+	})
+}
+
+func UploadVideo(c *gin.Context) {
+	file, err := c.FormFile("video")
+	if err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Gagal menerima file video")
+		return
+	}
+	if _, err := os.Stat("./uploads"); os.IsNotExist(err) {
+		os.Mkdir("./uploads", os.ModePerm)
+	}
+	filename := fmt.Sprintf("%d-%s", time.Now().Unix(), filepath.Base(file.Filename))
+	filePath := filepath.Join("./uploads", filename)
+	if err := c.SaveUploadedFile(file, filePath); err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan file")
+		return
+	}
+	serverURL := fmt.Sprintf("http://%s/uploads/%s", c.Request.Host, filename)
+	utils.Success(c, http.StatusOK, gin.H{"video_url": serverURL})
+}
+
+func UploadImage(c *gin.Context) {
+	file, err := c.FormFile("image")
+	if err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Gagal menerima file gambar")
+		return
+	}
+	if _, err := os.Stat("./uploads"); os.IsNotExist(err) {
+		os.Mkdir("./uploads", os.ModePerm)
+	}
+	filename := fmt.Sprintf("img-%d-%s", time.Now().Unix(), filepath.Base(file.Filename))
+	filePath := filepath.Join("./uploads", filename)
+	if err := c.SaveUploadedFile(file, filePath); err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan file")
+		return
+	}
+	serverURL := fmt.Sprintf("http://%s/uploads/%s", c.Request.Host, filename)
+	utils.Success(c, http.StatusOK, gin.H{"image_url": serverURL})
+}
+
+
+// ==========================================
+// FILE: be/handlers/training_session.go
+// ==========================================
+package handlers
+
+import (
+	"fe/config"
+	"fe/models"
+	"fe/utils"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// CreateTrainingSession - Membuat Ruangan dengan Kunci Master
+func CreateTrainingSession(c *gin.Context) {
+	var input struct {
+		Title   string   `json:"title" binding:"required"`
+		RoomIDs []uint64 `json:"room_ids" binding:"required,min=1"`
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// PERBAIKAN: Gunakan uint64 secara langsung (Mencegah Panic)
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	newCode := utils.GenerateRoomCode()
+	for {
+		var count int64
+		config.DB.Model(&models.TrainingSession{}).Where("code = ?", newCode).Count(&count)
+		if count == 0 {
+			break
+		}
+		newCode = utils.GenerateRoomCode()
+	}
+
+	tx := config.DB.Begin()
+
+	session := models.TrainingSession{
+		Title:     input.Title,
+		Code:      newCode,
+		CreatedBy: &uid,
+	}
+
+	if err := tx.Create(&session).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat sesi kelas")
+		return
+	}
+
+	for _, roomID := range input.RoomIDs {
+		sm := models.SessionModule{
+			SessionID: session.ID,
+			RoomID:    roomID,
+		}
+		if err := tx.Create(&sm).Error; err != nil {
+			tx.Rollback()
+			utils.Fail(c, http.StatusInternalServerError, "Gagal menambahkan materi ke sesi")
+			return
+		}
+	}
+
+	tx.Commit()
+
+	utils.Success(c, http.StatusCreated, gin.H{
+		"message": "Key Room berhasil dibuat!",
+		"code":    newCode,
+	})
+}
+
+
+// ==========================================
+// FILE: be/handlers/question_bank.go
+// ==========================================
+package handlers
+
+import (
+	"fe/config"
+	"fe/models"
+	"fe/utils"
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+)
+
+// CreateQuestion - Admin membuat soal baru ke dalam bank soal
+func CreateQuestion(c *gin.Context) {
+	var input struct {
+		QuestionText  string `json:"question_text" binding:"required"`
+		ChoiceA       string `json:"choice_a" binding:"required"`
+		ChoiceB       string `json:"choice_b" binding:"required"`
+		ChoiceC       string `json:"choice_c" binding:"required"`
+		ChoiceD       string `json:"choice_d" binding:"required"`
+		ChoiceE       string `json:"choice_e"` // Opsional
+		CorrectChoice string `json:"correct_choice" binding:"required"`
+		ImageURL      string `json:"image_url"` // Opsional
+	}
+
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Data tidak valid: "+err.Error())
+		return
+	}
+
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	question := models.QuestionBank{
+		QuestionText:  input.QuestionText,
+		ChoiceA:       input.ChoiceA,
+		ChoiceB:       input.ChoiceB,
+		ChoiceC:       input.ChoiceC,
+		ChoiceD:       input.ChoiceD,
+		ChoiceE:       input.ChoiceE,
+		CorrectChoice: input.CorrectChoice,
+		ImageURL:      input.ImageURL,
+		CreatedBy:     &uid,
+	}
+
+	if err := config.DB.Create(&question).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan soal ke database")
+		return
+	}
+
+	utils.Success(c, http.StatusCreated, question)
+}
+
+// GetAllQuestions - Menampilkan seluruh soal di bank soal
+func GetAllQuestions(c *gin.Context) {
+	var questions []models.QuestionBank
+
+	// Mengambil semua soal dan diurutkan dari yang paling baru
+	if err := config.DB.Order("created_at desc").Find(&questions).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mengambil data bank soal")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, questions)
+}
+
+// GetQuestionByID - Mengambil detail satu soal berdasarkan ID
+func GetQuestionByID(c *gin.Context) {
+	id := c.Param("id")
+	var question models.QuestionBank
+
+	if err := config.DB.First(&question, id).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "Soal tidak ditemukan")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, question)
+}
+
+// DeleteQuestion - Menghapus soal dari bank soal
+func DeleteQuestion(c *gin.Context) {
+	id := c.Param("id")
+
+	if err := config.DB.Delete(&models.QuestionBank{}, id).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus soal")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Soal berhasil dihapus"})
+}
+
+
+// ==========================================
+// FILE: be/handlers/auth.go
+// ==========================================
+package handlers
+
+import (
+	"fe/config"
+	"fe/models"
+	"fe/utils"
+	"net/http"
+	"strings"
+
+	"github.com/gin-gonic/gin"
+)
+
+type RegisterInput struct {
+	Name     string `json:"name" binding:"required"`
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required,min=6"`
+}
+
+type LoginInput struct {
+	Email    string `json:"email" binding:"required,email"`
+	Password string `json:"password" binding:"required"`
+}
+
+// Register membuat akun baru. Semua user baru otomatis dapat role "user".
+// Admin promote role lewat seed/database langsung, bukan lewat endpoint publik ini
+// (supaya orang luar tidak bisa daftar sebagai admin sendiri).
+func Register(c *gin.Context) {
+	var input RegisterInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Data tidak valid: "+err.Error())
+		return
+	}
+
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+
+	var existing models.User
+	if err := config.DB.Where("email = ?", email).First(&existing).Error; err == nil {
+		utils.Fail(c, http.StatusConflict, "Email sudah terdaftar")
+		return
+	}
+
+	hashed, err := utils.HashPassword(input.Password)
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal memproses password")
+		return
+	}
+
+	user := models.User{
+		Name:         strings.TrimSpace(input.Name),
+		Email:        email,
+		PasswordHash: hashed,
+		Role:         models.RoleUser,
+	}
+
+	if err := config.DB.Create(&user).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat akun")
+		return
+	}
+
+	token, err := utils.GenerateToken(user.ID, user.Role)
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat token")
+		return
+	}
+
+	utils.Success(c, http.StatusCreated, gin.H{
+		"token": token,
+		"user": gin.H{
+			"id":    user.ID,
+			"name":  user.Name,
+			"email": user.Email,
+			"role":  user.Role,
+		},
+	})
+}
+
+// Login memverifikasi email+password, mengembalikan JWT berisi role user.
+func Login(c *gin.Context) {
+	var input LoginInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Data tidak valid: "+err.Error())
+		return
+	}
+
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+
+	var user models.User
+	if err := config.DB.Where("email = ?", email).First(&user).Error; err != nil {
+		utils.Fail(c, http.StatusUnauthorized, "Email atau password salah")
+		return
+	}
+
+	if !utils.CheckPasswordHash(input.Password, user.PasswordHash) {
+		utils.Fail(c, http.StatusUnauthorized, "Email atau password salah")
+		return
+	}
+
+	token, err := utils.GenerateToken(user.ID, user.Role)
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat token")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{
+		"token": token,
+		"user": gin.H{
+			"id":    user.ID,
+			"name":  user.Name,
+			"email": user.Email,
+			"role":  user.Role,
+		},
+	})
+}
+
+// Me mengembalikan data user yang sedang login (dipanggil frontend untuk cek sesi)
+func Me(c *gin.Context) {
+	userID := c.GetUint64("user_id")
+
+	var user models.User
+	if err := config.DB.First(&user, userID).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "User tidak ditemukan")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{
+		"id":    user.ID,
+		"name":  user.Name,
+		"email": user.Email,
+		"role":  user.Role,
+	})
+}
+
+
+
+
+
+// Tambahkan file ini di src/lib/api/materi.ts
+import { authStore } from '$lib/stores/auth.svelte';
+
+const API_BASE = 'http://172.26.200.91:8090/api/admin';
+
+export async function createTrainingSession(title: string, roomIds: number[]) {
+    const res = await fetch(`${API_BASE}/sessions`, {
+        method: 'POST',
+        headers: { 
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authStore.token}` 
+        },
+        body: JSON.stringify({ title, room_ids: roomIds })
+    });
+    return await res.json();
+}
+
+
+
+
+import { apiRequest } from './client';
+
+export type AuthUser = {
+	id: number;
+	name: string;
+	email: string;
+	role: 'admin' | 'user';
+};
+
+export type AuthResponse = {
+	token: string;
+	user: AuthUser;
+};
+
+export function registerUser(input: { name: string; email: string; password: string }) {
+	return apiRequest<AuthResponse>('/auth/register', {
+		method: 'POST',
+		body: input
+	});
+}
+
+export function loginUser(input: { email: string; password: string }) {
+	return apiRequest<AuthResponse>('/auth/login', {
+		method: 'POST',
+		body: input
+	});
+}
+
+export function getMe(token: string) {
+	return apiRequest<AuthUser>('/me', { token });
+}
+
+
+
+
+
+import { PUBLIC_API_URL } from '$env/static/public';
+
+const BASE_URL = PUBLIC_API_URL;
+
+export class ApiError extends Error {
+	status: number;
+	constructor(message: string, status: number) {
+		super(message);
+		this.status = status;
+	}
+}
+
+type RequestOptions = {
+	method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+	body?: unknown;
+	token?: string | null;
+};
+
+/**
+ * Wrapper fetch terpusat ke backend Gin.
+ * Semua respons backend mengikuti format { success, data } atau { success: false, error }.
+ */
+export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
+	const { method = 'GET', body, token } = options;
+
+	const headers: Record<string, string> = {
+		'Content-Type': 'application/json'
+	};
+	if (token) {
+		headers['Authorization'] = `Bearer ${token}`;
+	}
+
+	const res = await fetch(`${BASE_URL}${path}`, {
+		method,
+		headers,
+		body: body ? JSON.stringify(body) : undefined
+	});
+
+	const json = await res.json().catch(() => null);
+
+	if (!res.ok || !json?.success) {
+		const message = json?.error ?? `Terjadi kesalahan (${res.status})`;
+		throw new ApiError(message, res.status);
+	}
+
+	return json.data as T;
+}
+
+
+
+
+
+import { authStore } from '$lib/stores/auth.svelte';
+
+// Sesuaikan dengan URL backend Anda, atau gunakan env variable jika ada
+const API_BASE = 'http://localhost:8090/api';
+
+async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
+    const token = authStore.token;
+    const headers = new Headers(options.headers);
+    headers.set('Content-Type', 'application/json');
+    if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    const response = await fetch(`${API_BASE}${endpoint}`, {
+        ...options,
+        headers
+    });
+
+    const result = await response.json();
+    if (!response.ok) {
+        throw new Error(result.error || 'Terjadi kesalahan pada server');
+    }
+    return result;
+}
+
+export async function getQuestions() {
+    const res = await fetchWithAuth('/admin/questions');
+    return res.data; // Sesuai dengan gin.H{"data": questions} di backend
+}
+
+export async function createQuestion(data: any) {
+    const res = await fetchWithAuth('/admin/questions', {
+        method: 'POST',
+        body: JSON.stringify(data)
+    });
+    return res.data;
+}
+
+export async function deleteQuestion(id: number) {
+    const res = await fetchWithAuth(`/admin/questions/${id}`, {
+        method: 'DELETE'
+    });
+    return res.message;
+}
+
+
+
+
+import { browser } from '$app/environment';
+import type { AuthUser } from '$lib/api/auth';
+
+const STORAGE_KEY = 'training_app_auth';
+
+type AuthState = {
+	token: string | null;
+	user: AuthUser | null;
+};
+
+function loadFromStorage(): AuthState {
+	if (!browser) return { token: null, user: null };
+	try {
+		const raw = localStorage.getItem(STORAGE_KEY);
+		if (!raw) return { token: null, user: null };
+		return JSON.parse(raw) as AuthState;
+	} catch {
+		return { token: null, user: null };
+	}
+}
+
+function createAuthStore() {
+	const initial = loadFromStorage();
+	let token = $state<string | null>(initial.token);
+	let user = $state<AuthUser | null>(initial.user);
+
+	function persist() {
+		if (!browser) return;
+		localStorage.setItem(STORAGE_KEY, JSON.stringify({ token, user }));
+	}
+
+	return {
+		get token() {
+			return token;
+		},
+		get user() {
+			return user;
+		},
+		get isLoggedIn() {
+			return token !== null;
+		},
+		get isAdmin() {
+			return user?.role === 'admin';
+		},
+		setAuth(newToken: string, newUser: AuthUser) {
+			token = newToken;
+			user = newUser;
+			persist();
+		},
+		logout() {
+			token = null;
+			user = null;
+			if (browser) localStorage.removeItem(STORAGE_KEY);
+		}
+	};
+}
+
+export const authStore = createAuthStore();
+
+
+
+
+
+// See https://svelte.dev/docs/kit/types#app.d.ts
+// for information about these interfaces
+declare global {
+	namespace App {
+		// interface Error {}
+		// interface Locals {}
+		// interface PageData {}
+		// interface PageState {}
+		// interface Platform {}
+	}
+}
+
+export {};
+
+
+
+
+
+<script lang="ts">
+    import { goto } from '$app/navigation';
+    import { registerUser } from '$lib/api/auth';
+    import { authStore } from '$lib/stores/auth.svelte';
+    import { ApiError } from '$lib/api/client';
+
+    let name = $state('');
+    let email = $state('');
+    let password = $state('');
+    let acceptTerms = $state(true); // Terhubung ke toggle custom
+    let isLoading = $state(false);
+    let errorMessage = $state('');
+
+    async function handleSubmit(e: SubmitEvent) {
+        e.preventDefault();
+        errorMessage = '';
+
+        if (!acceptTerms) {
+            errorMessage = 'Anda harus menyetujui Syarat & Ketentuan untuk mendaftar.';
+            return;
+        }
+
+        if (password.length < 6) {
+            errorMessage = 'Kata sandi minimal 6 karakter.';
+            return;
+        }
+
+        isLoading = true;
+        try {
+            const result = await registerUser({ name, email, password });
+            authStore.setAuth(result.token, result.user);
+            goto('/dashboard');
+        } catch (err) {
+            errorMessage = err instanceof ApiError ? err.message : 'Gagal mendaftar. Coba lagi.';
+        } finally {
+            isLoading = false;
+        }
+    }
+</script>
+
+<svelte:head>
+    <title>Daftar — Training App</title>
+</svelte:head>
+
+<div class="hero bg-base-200 min-h-screen">
+    <div class="hero-content flex-col lg:flex-row">
+        
+        <div class="text-center lg:text-left md:mr-8">
+            <h1 class="text-5xl font-bold">Buat akun baru!</h1>
+            <p class="py-6 text-base-content/80 max-w-lg">
+                Daftarkan diri Anda untuk mulai mengikuti berbagai pelatihan Induksi dan Refreshment K3. Pastikan Anda menggunakan nama sesuai identitas asli.
+            </p>
+        </div>
+        
+        <div class="card bg-base-100 w-full max-w-sm shrink-0 shadow-2xl">
+            <div class="card-body">
+                <form onsubmit={handleSubmit}>
+                    <fieldset class="fieldset">
+                        
+                        {#if errorMessage}
+                            <div class="alert alert-error text-sm text-error-content p-3 mb-2 rounded-md">
+                                {errorMessage}
+                            </div>
+                        {/if}
+
+                        <label class="label">Nama Lengkap</label>
+                        <input type="text" bind:value={name} class="input input-bordered w-full" placeholder="Sesuai identitas" required />
+
+                        <label class="label mt-2">Email</label>
+                        <input type="email" bind:value={email} class="input input-bordered w-full" placeholder="nama@perusahaan.com" required />
+                        
+                        <label class="label mt-2">Kata Sandi</label>
+                        <input type="password" bind:value={password} class="input input-bordered w-full" placeholder="Minimal 6 karakter" required />
+                        
+                        <div class="mt-2 text-sm">
+                            <a href="/login" class="link link-hover">Sudah punya akun? Masuk di sini</a>
+                        </div>
+
+                        <div class="flex items-center gap-3 mt-4 mb-2">
+                            <div class="relative inline-block w-11 h-5 shrink-0">
+                                <input id="terms-toggle" type="checkbox" bind:checked={acceptTerms} class="peer appearance-none w-11 h-5 bg-slate-200 rounded-full checked:bg-slate-800 cursor-pointer transition-colors duration-300" />
+                                <label for="terms-toggle" class="absolute top-0 left-0 w-5 h-5 bg-white rounded-full border border-slate-300 shadow-sm transition-transform duration-300 peer-checked:translate-x-6 peer-checked:border-slate-800 cursor-pointer"></label>
+                            </div>
+                            <label for="terms-toggle" class="text-slate-600 text-sm cursor-pointer select-none">
+                                <span class="font-medium text-base-content block">Syarat & Ketentuan</span>
+                                <span class="text-base-content/60 text-xs block">Saya mematuhi aturan pelatihan.</span>
+                            </label>
+                        </div>
+
+                        <button type="submit" disabled={isLoading} class="btn btn-neutral mt-4 w-full">
+                            {isLoading ? 'Memproses...' : 'Daftar'}
+                        </button>
+
+                    </fieldset>
+                </form>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+
+
+
+<script lang="ts">
+	import '../app.css';
+
+	let { children } = $props();
+</script>
+
+{@render children()}
+
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { page } from '$app/stores';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api';
+    // Mengambil parameter [id] langsung dari URL rute SvelteKit
+    const roomId = $page.params.id; 
+
+    // --- STATE DARI DATABASE ---
+    let activeMateri = $state<any>(null);
+    let totalSoal = $state<any[]>([]);
+
+    // --- STATE UJIAN ---
+    let currentQuestion = $state(1); 
+    let jawabanPeserta = $state<Record<number, string>>({}); 
+    let isSubmitting = $state(false);
+
+    onMount(() => {
+        if (!authStore.isLoggedIn) {
+            goto('/login');
+        } else if (!roomId) {
+            goto('/dashboard');
+        } else {
+            loadRoomContent(); 
+        }
+    });
+
+    async function loadRoomContent() {
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/${roomId}`, {
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            const json = await res.json();
+            
+            if (json.success) {
+                activeMateri = json.data.room;
+                totalSoal = json.data.questions || [];
+            } else {
+                alert(json.error);
+                goto('/dashboard');
+            }
+        } catch (err) {
+            alert("Koneksi gagal saat memuat materi.");
+            goto('/dashboard');
+        }
+    }
+
+    function pilihJawaban(pilihan: string) {
+        jawabanPeserta[currentQuestion] = pilihan;
+    }
+
+    function handleNext() {
+        if (currentQuestion < totalSoal.length) {
+            currentQuestion += 1;
+        } else {
+            selesaikanUjian();
+        }
+    }
+
+    async function selesaikanUjian() {
+        if (Object.keys(jawabanPeserta).length < totalSoal.length) {
+            const konfirmasi = confirm("Masih ada soal yang belum dijawab. Yakin ingin mengakhiri ujian?");
+            if (!konfirmasi) return;
+        }
+
+        isSubmitting = true;
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/${roomId}/submit`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            
+            const json = await res.json();
+            if (json.success) {
+                alert("Selamat! Anda telah menyelesaikan ujian ini.");
+                goto('/dashboard');
+            }
+        } catch (err) {
+            alert("Terjadi kesalahan saat menyimpan hasil.");
+        } finally {
+            isSubmitting = false;
+        }
+    }
+</script>
+
+<svelte:head>
+    <title>{activeMateri?.title || 'Sesi Ujian'} — Induksi K3</title>
+</svelte:head>
+
+<div class="min-h-screen bg-base-200 flex flex-col pb-20">
+    
+    <div class="navbar bg-base-100 shadow-sm px-4 lg:px-8 justify-between sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+            </button>
+            <div>
+                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
+                <div class="text-xs opacity-70">Soal {currentQuestion} dari {totalSoal.length || 0}</div>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2 font-mono text-lg font-bold text-error bg-error/10 px-4 py-2 rounded-box">
+            <span>45:00</span>
+        </div>
+    </div>
+
+    <main class="flex-grow flex flex-col items-center justify-start p-4 sm:p-6 lg:p-8 mt-4 w-full max-w-5xl mx-auto gap-6">
+        
+        {#if !activeMateri || totalSoal.length === 0}
+            <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+        {:else}
+
+            <div class="card w-full max-w-4xl bg-base-100 shadow-xl border border-base-300">
+                <progress class="progress progress-primary w-full h-1.5 rounded-t-2xl rounded-b-none" value={currentQuestion} max={totalSoal.length}></progress>
+                
+                <div class="card-body p-6 sm:p-10">
+                    
+                    {#if totalSoal[currentQuestion - 1]?.image_url}
+                        <div class="w-full flex justify-center mb-8">
+                            <img 
+                                src={totalSoal[currentQuestion - 1].image_url} 
+                                alt="Gambar Pendukung Soal" 
+                                class="max-w-full max-h-80 object-contain rounded-xl border border-base-300 shadow-sm bg-base-200" 
+                            />
+                        </div>
+                    {/if}
+
+                    <h2 class="text-xl sm:text-2xl font-bold mb-10 leading-relaxed text-center sm:text-left">
+                        {totalSoal[currentQuestion - 1]?.question_text}
+                    </h2>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {#each ['A', 'B', 'C', 'D', 'E'] as opt}
+                            {#if totalSoal[currentQuestion - 1]?.[`choice_${opt.toLowerCase()}`]}
+                                <button 
+                                    onclick={() => pilihJawaban(opt)} 
+                                    class="card min-h-[70px] p-4 flex flex-row items-center gap-4 transition-all border-2 cursor-pointer
+                                    {jawabanPeserta[currentQuestion] === opt 
+                                        ? 'bg-primary border-primary text-primary-content shadow-lg scale-[1.02]' 
+                                        : 'bg-base-200 border-base-300 hover:border-primary'}">
+                                    
+                                    <span class="btn btn-sm btn-circle {jawabanPeserta[currentQuestion] === opt ? 'btn-ghost text-white' : 'btn-primary'} font-black shrink-0">
+                                        {opt}
+                                    </span>
+                                    <span class="text-left font-medium leading-tight">
+                                        {totalSoal[currentQuestion - 1]?.[`choice_${opt.toLowerCase()}`]}
+                                    </span>
+                                </button>
+                            {/if}
+                        {/each}
+                    </div>
+
+                    <div class="divider mt-10 mb-6"></div>
+
+                    <div class="flex justify-between items-center">
+                        <button class="btn btn-outline" disabled={currentQuestion === 1} onclick={() => currentQuestion -= 1}>Sebelumnya</button>
+                        <button class="btn btn-primary shadow-lg" disabled={!jawabanPeserta[currentQuestion] || isSubmitting} onclick={handleNext}>
+                            {#if isSubmitting}
+                                <span class="loading loading-spinner"></span>
+                            {:else}
+                                {currentQuestion === totalSoal.length ? 'Selesai & Kumpulkan' : 'Selanjutnya'}
+                            {/if}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        {/if}
+    </main>
+</div>
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { page } from '$app/stores';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api';
+    const roomId = $page.params.id; 
+
+    let activeMateri = $state<any>(null);
+    let sequence = $state<any[]>([]);
+    let currentSlide = $state(0);
+
+    let jawabanPeserta = $state<Record<number, string>>({}); 
+    let isSubmitting = $state(false);
+
+    let time = $state(0);
+    let duration = $state(0);
+    let paused = $state(true);
+    let showControls = $state(true);
+    let showControlsTimeout: any;
+    let lastMouseDown = $state<Date | null>(null);
+
+    onMount(() => {
+        if (!authStore.isLoggedIn) goto('/login');
+        else if (!roomId) goto('/dashboard');
+        else loadRoomContent(); 
+    });
+
+    async function loadRoomContent() {
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/${roomId}`, {
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            const json = await res.json();
+            
+            if (json.success) {
+                activeMateri = json.data.room;
+                
+                // RAKIT SLIDE BERDASARKAN URUTAN DARI BACKEND
+                let buildSeq: any[] = [];
+                if (json.data.segments) {
+                    json.data.segments.forEach((s: any) => {
+                        buildSeq[s.order_index] = { type: 'video', url: s.video_url };
+                    });
+                }
+                if (json.data.questions) {
+                    json.data.questions.forEach((q: any) => {
+                        buildSeq[q.order_index] = { type: 'question', data: q };
+                    });
+                }
+                sequence = buildSeq.filter(s => s !== undefined);
+
+            } else {
+                alert(json.error); goto('/dashboard');
+            }
+        } catch (err) { alert("Koneksi gagal saat memuat materi."); goto('/dashboard'); }
+    }
+
+    function pilihJawaban(pilihan: string, soalId: number) {
+        jawabanPeserta[soalId] = pilihan;
+    }
+
+    function handleNext() {
+        if (currentSlide < sequence.length - 1) {
+            currentSlide += 1;
+            if(sequence[currentSlide].type === 'video') resetVideoState();
+        } else {
+            selesaikanUjian();
+        }
+    }
+
+    async function selesaikanUjian() {
+        const totalSoal = sequence.filter(s => s.type === 'question').length;
+        if (Object.keys(jawabanPeserta).length < totalSoal) {
+            const konfirmasi = confirm("Masih ada soal yang belum dijawab. Yakin ingin mengakhiri pelatihan?");
+            if (!konfirmasi) return;
+        }
+
+        isSubmitting = true;
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/${roomId}/submit`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            
+            const json = await res.json();
+            if (json.success) {
+                alert("Selamat! Anda telah menyelesaikan Pelatihan Refreshment.");
+                goto('/dashboard');
+            }
+        } catch (err) { alert("Terjadi kesalahan saat menyimpan hasil."); } 
+        finally { isSubmitting = false; }
+    }
+
+    function resetVideoState() { time = 0; duration = 0; paused = true; }
+    function handleMove(e: any) { clearTimeout(showControlsTimeout); showControlsTimeout = setTimeout(() => (showControls = false), 2500); showControls = true; if (!duration) return; if (e.type !== 'touchmove' && !(e.buttons & 1)) return; const clientX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX; const { left, right } = e.currentTarget.getBoundingClientRect(); time = (duration * (clientX - left)) / (right - left); }
+    function handleMousedown() { lastMouseDown = new Date(); }
+    function handleMouseup(e: any) { if (lastMouseDown && (new Date().getTime() - lastMouseDown.getTime() < 300)) { if (paused) e.currentTarget.play(); else e.currentTarget.pause(); } }
+    function formatTime(seconds: number) { if (isNaN(seconds)) return '0:00'; const m = Math.floor(seconds / 60); let s: any = Math.floor(seconds % 60); if (s < 10) s = '0' + s; return `${m}:${s}`; }
+</script>
+
+<svelte:head>
+    <title>{activeMateri?.title || 'Sesi Refreshment'} — K3 Tambang</title>
+</svelte:head>
+
+<div class="min-h-screen bg-base-200 flex flex-col pb-20">
+    
+    <div class="navbar bg-base-100 shadow-sm px-4 lg:px-8 justify-between sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+            </button>
+            <div>
+                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
+                <div class="text-xs opacity-70">Progress {currentSlide + 1} / {sequence.length || 0}</div>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2 font-mono text-lg font-bold text-secondary bg-secondary/10 px-4 py-2 rounded-box">
+            <span>Refreshment</span>
+        </div>
+    </div>
+
+    <main class="flex-grow flex flex-col items-center justify-start p-4 sm:p-6 lg:p-8 mt-4 w-full max-w-5xl mx-auto gap-6">
+        
+        {#if sequence.length === 0}
+            <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+        {:else}
+
+            <div class="card w-full max-w-4xl bg-base-100 shadow-xl border border-base-300 overflow-hidden">
+                <progress class="progress progress-primary w-full h-1.5 rounded-none" value={currentSlide + 1} max={sequence.length}></progress>
+                
+                <div class="card-body p-6 sm:p-10">
+                    
+                    {#if sequence[currentSlide].type === 'video'}
+                        <h2 class="text-xl font-bold mb-6 text-center">Silakan tonton materi video berikut</h2>
+                        <div class="relative flex flex-col items-center justify-center w-full bg-black rounded-xl overflow-hidden shadow-2xl aspect-video mb-8">
+                            <video 
+                                src={sequence[currentSlide].url} 
+                                onmousemove={handleMove}
+                                ontouchmove={e => { e.preventDefault(); handleMove(e); }}
+                                onmousedown={handleMousedown}
+                                onmouseup={handleMouseup}
+                                bind:currentTime={time}
+                                bind:duration
+                                bind:paused
+                                class="w-full h-full object-contain cursor-pointer">
+                            </video>
+
+                            <div class="absolute top-0 left-0 w-full transition-opacity duration-700 bg-gradient-to-b from-black/80 to-transparent pointer-events-none" style="opacity: {duration && showControls ? 1 : 0}">
+                                <progress class="custom-progress" value={time / duration || 0}></progress>
+                                <div class="flex w-full justify-between px-4 py-3">
+                                    <span class="font-mono text-white text-lg drop-shadow-md w-16">{formatTime(time)}</span>
+                                    <span class="text-white/80 text-sm drop-shadow-md pt-1">Klik layar untuk {paused ? 'putar' : 'jeda'} / Geser navigasi</span>
+                                    <span class="font-mono text-white text-lg drop-shadow-md text-right w-16">{formatTime(duration)}</span>
+                                </div>
+                            </div>
+                        </div>
+
+                    {:else}
+                        <h2 class="text-xl sm:text-2xl font-bold mb-10 leading-relaxed">
+                            {sequence[currentSlide].data.question_text}
+                        </h2>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {#each ['A', 'B', 'C', 'D', 'E'] as opt}
+                                {#if sequence[currentSlide].data[`choice_${opt.toLowerCase()}`]}
+                                    <button 
+                                        onclick={() => pilihJawaban(opt, sequence[currentSlide].data.id)} 
+                                        class="card min-h-[70px] p-4 flex flex-row items-center gap-4 transition-all border-2 cursor-pointer
+                                        {jawabanPeserta[sequence[currentSlide].data.id] === opt 
+                                            ? 'bg-primary border-primary text-primary-content shadow-lg scale-[1.02]' 
+                                            : 'bg-base-200 border-base-300 hover:border-primary'}">
+                                        
+                                        <span class="btn btn-sm btn-circle {jawabanPeserta[sequence[currentSlide].data.id] === opt ? 'btn-ghost text-white' : 'btn-primary'} font-black shrink-0">
+                                            {opt}
+                                        </span>
+                                        <span class="text-left font-medium leading-tight">
+                                            {sequence[currentSlide].data[`choice_${opt.toLowerCase()}`]}
+                                        </span>
+                                    </button>
+                                {/if}
+                            {/each}
+                        </div>
+                    {/if}
+
+                    <div class="divider mt-10 mb-6"></div>
+
+                    <div class="flex justify-between items-center">
+                        <button class="btn btn-outline" disabled={currentSlide === 0} onclick={() => { currentSlide -= 1; if(sequence[currentSlide].type === 'video') resetVideoState(); }}>Kembali</button>
+                        
+                        <button class="btn btn-primary shadow-lg" disabled={isSubmitting || (sequence[currentSlide].type === 'question' && !jawabanPeserta[sequence[currentSlide].data.id])} onclick={handleNext}>
+                            {#if isSubmitting}
+                                <span class="loading loading-spinner"></span>
+                            {:else}
+                                {currentSlide === sequence.length - 1 ? 'Selesai & Kumpulkan' : 'Selanjutnya ➔'}
+                            {/if}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        {/if}
+    </main>
+</div>
+
+<style>
+    .custom-progress { display: block; width: 100%; height: 8px; -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: pointer; }
+    .custom-progress::-webkit-progress-bar { background-color: rgba(0, 0, 0, 0.4); }
+    .custom-progress::-webkit-progress-value { background-color: var(--color-primary, #4f46e5); }
+</style>
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { page } from '$app/stores';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api';
+    let roomId = $state<string | null>(null);
+
+    // --- STATE DARI DATABASE ---
+    let activeMateri = $state<any>(null);
+    let totalSoal = $state<any[]>([]);
+    let videoSrc = $state('');
+
+    // --- STATE UJIAN ---
+    let currentQuestion = $state(1); 
+    let jawabanPeserta = $state<Record<number, string>>({}); 
+    let isSubmitting = $state(false);
+
+    onMount(() => {
+        roomId = $page.url.searchParams.get('id');
+        
+        if (!authStore.isLoggedIn) {
+            goto('/login');
+        } else if (!roomId) {
+            goto('/dashboard');
+        } else {
+            loadRoomContent(); 
+        }
+    });
+
+    async function loadRoomContent() {
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/${roomId}`, {
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            const json = await res.json();
+            
+            if (json.success) {
+                activeMateri = json.data.room;
+                videoSrc = json.data.video_url || '';
+                totalSoal = json.data.questions || [];
+            } else {
+                alert(json.error);
+                goto('/dashboard');
+            }
+        } catch (err) {
+            alert("Koneksi gagal saat memuat materi.");
+            goto('/dashboard');
+        }
+    }
+
+    function pilihJawaban(pilihan: string) {
+        jawabanPeserta[currentQuestion] = pilihan;
+    }
+
+    function handleNext() {
+        if (currentQuestion < totalSoal.length) {
+            currentQuestion += 1;
+        } else {
+            selesaikanUjian();
+        }
+    }
+
+    async function selesaikanUjian() {
+        if (Object.keys(jawabanPeserta).length < totalSoal.length) {
+            const konfirmasi = confirm("Masih ada soal yang belum dijawab. Yakin ingin mengakhiri ujian?");
+            if (!konfirmasi) return;
+        }
+
+        isSubmitting = true;
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/${roomId}/submit`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            
+            const json = await res.json();
+            if (json.success) {
+                alert("Selamat! Anda telah menyelesaikan ujian ini.");
+                goto('/dashboard');
+            }
+        } catch (err) {
+            alert("Terjadi kesalahan saat menyimpan hasil.");
+        } finally {
+            isSubmitting = false;
+        }
+    }
+</script>
+
+<svelte:head>
+    <title>{activeMateri?.title || 'Sesi Ujian'} — Training App</title>
+</svelte:head>
+
+<div class="min-h-screen bg-base-200 flex flex-col pb-20">
+    
+    <div class="navbar bg-base-100 shadow-sm px-4 lg:px-8 justify-between sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+            </button>
+            <div>
+                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
+                <div class="text-xs opacity-70">Soal {currentQuestion} dari {totalSoal.length || 0}</div>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2 font-mono text-lg font-bold text-error bg-error/10 px-4 py-2 rounded-box">
+            <span>45:00</span>
+        </div>
+    </div>
+
+    <main class="flex-grow flex flex-col items-center justify-start p-4 sm:p-6 lg:p-8 mt-4 w-full max-w-5xl mx-auto gap-6">
+        
+        {#if !activeMateri || totalSoal.length === 0}
+            <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+        {:else}
+
+            {#if activeMateri.type === 'refreshment' && videoSrc}
+                <div class="card bg-black shadow-xl rounded-box overflow-hidden border border-base-300 w-full max-w-4xl">
+                    <video controls src={videoSrc} class="w-full max-h-[400px] object-contain"></video>
+                </div>
+            {/if}
+
+            <div class="card w-full max-w-4xl bg-base-100 shadow-xl border border-base-300">
+                <progress class="progress progress-primary w-full h-1.5 rounded-t-2xl rounded-b-none" value={currentQuestion} max={totalSoal.length}></progress>
+                
+                <div class="card-body p-6 sm:p-10">
+                    <h2 class="text-xl sm:text-2xl font-bold mb-10 leading-relaxed">
+                        {totalSoal[currentQuestion - 1]?.question_text}
+                    </h2>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {#each ['A', 'B', 'C', 'D', 'E'] as opt}
+                            {#if totalSoal[currentQuestion - 1]?.[`choice_${opt.toLowerCase()}`]}
+                                <button 
+                                    onclick={() => pilihJawaban(opt)} 
+                                    class="card min-h-[70px] p-4 flex flex-row items-center gap-4 transition-all border-2 cursor-pointer
+                                    {jawabanPeserta[currentQuestion] === opt 
+                                        ? 'bg-primary border-primary text-primary-content shadow-lg scale-[1.02]' 
+                                        : 'bg-base-200 border-base-300 hover:border-primary'}">
+                                    
+                                    <span class="btn btn-sm btn-circle {jawabanPeserta[currentQuestion] === opt ? 'btn-ghost text-white' : 'btn-primary'} font-black shrink-0">
+                                        {opt}
+                                    </span>
+                                    <span class="text-left font-medium leading-tight">
+                                        {totalSoal[currentQuestion - 1]?.[`choice_${opt.toLowerCase()}`]}
+                                    </span>
+                                </button>
+                            {/if}
+                        {/each}
+                    </div>
+
+                    <div class="divider mt-10 mb-6"></div>
+
+                    <div class="flex justify-between items-center">
+                        <button class="btn btn-outline" disabled={currentQuestion === 1} onclick={() => currentQuestion -= 1}>Sebelumnya</button>
+                        <button class="btn btn-primary shadow-lg" disabled={!jawabanPeserta[currentQuestion] || isSubmitting} onclick={handleNext}>
+                            {#if isSubmitting}
+                                <span class="loading loading-spinner"></span>
+                            {:else}
+                                {currentQuestion === totalSoal.length ? 'Selesai & Kumpulkan' : 'Selanjutnya'}
+                            {/if}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        {/if}
+    </main>
+</div>
+
+
+
+
+<script lang="ts">
+    import { goto } from '$app/navigation';
+    import { loginUser } from '$lib/api/auth';
+    import { authStore } from '$lib/stores/auth.svelte';
+    import { ApiError } from '$lib/api/client';
+
+    let email = $state('');
+    let password = $state('');
+    let rememberMe = $state(true);
+    let isLoading = $state(false);
+    let errorMessage = $state('');
+
+    async function handleSubmit(e: SubmitEvent) {
+        e.preventDefault();
+        errorMessage = '';
+        isLoading = true;
+
+        try {
+            const result = await loginUser({ email, password });
+            authStore.setAuth(result.token, result.user);
+            
+            // PERBAIKAN DI SINI: Arahkan admin ke /materi
+            goto(result.user.role === 'admin' ? '/materi' : '/dashboard');
+            
+        } catch (err) {
+            errorMessage = err instanceof ApiError ? err.message : 'Gagal masuk. Coba lagi.';
+        } finally {
+            isLoading = false;
+        }
+    }
+</script>
+
+<svelte:head>
+    <title>Masuk — Training App</title>
+</svelte:head>
+
+<div class="hero bg-base-200 min-h-screen">
+    <div class="hero-content flex-col lg:flex-row-reverse">
+        
+        <div class="text-center lg:text-left md:ml-8">
+            <h1 class="text-5xl font-bold">Masuk sekarang!</h1>
+            <p class="py-6 text-base-content/80 max-w-lg">
+                Selamat datang kembali di Training App. Silakan masuk menggunakan akun Anda.
+            </p>
+        </div>
+        
+        <div class="card bg-base-100 w-full max-w-sm shrink-0 shadow-2xl">
+            <div class="card-body">
+                <form onsubmit={handleSubmit}>
+                    <fieldset class="fieldset">
+                        
+                        {#if errorMessage}
+                            <div class="alert alert-error text-sm text-error-content p-3 mb-2 rounded-md">
+                                {errorMessage}
+                            </div>
+                        {/if}
+
+                        <label class="label">Email</label>
+                        <input type="email" bind:value={email} class="input input-bordered w-full" placeholder="nama@perusahaan.com" required />
+                        
+                        <label class="label mt-2">Kata Sandi</label>
+                        <input type="password" bind:value={password} class="input w-full" placeholder="••••••••" required />
+                        
+                        <div class="mt-2 text-sm">
+                            <a href="/register" class="link link-hover">Belum punya akun? Daftar</a>
+                        </div>
+
+                        <div class="flex items-center gap-3 mt-4 mb-2">
+                            <div class="relative inline-block w-11 h-5 shrink-0">
+                                <input id="remember-me-toggle" type="checkbox" bind:checked={rememberMe} class="peer appearance-none w-11 h-5 bg-slate-200 rounded-full checked:bg-slate-800 cursor-pointer transition-colors duration-300" />
+                                <label for="remember-me-toggle" class="absolute top-0 left-0 w-5 h-5 bg-white rounded-full border border-slate-300 shadow-sm transition-transform duration-300 peer-checked:translate-x-6 peer-checked:border-slate-800 cursor-pointer"></label>
+                            </div>
+                            <label for="remember-me-toggle" class="text-slate-600 text-sm cursor-pointer select-none">
+                                <span class="font-medium text-base-content block">Ingat Saya</span>
+                                <span class="text-base-content/60 text-xs block">Simpan sesi masuk selama 24 jam.</span>
+                            </label>
+                        </div>
+
+                        <button type="submit" disabled={isLoading} class="btn btn-neutral mt-4 w-full">
+                            {isLoading ? 'Memproses...' : 'Login'}
+                        </button>
+
+                    </fieldset>
+                </form>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { page } from '$app/stores';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api/admin';
+    const roomId = $page.params.id;
+
+    let activeMateri = $state<any>(null);
+    let activeTab = $state(1);
+    let isSaving = $state(false);
+    let isUploadingImg = $state(false); // State loading saat upload gambar
+    let selectedDate = $state('Pilih Tenggat Waktu');
+    
+    // PERBAIKAN: Default array kita sesuaikan dengan choice_e dan image_url
+    let totalSoal = $state<any[]>([
+        { question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: '', image_url: '' }
+    ]); 
+
+    onMount(() => {
+        if (!authStore.isLoggedIn || authStore.user?.role !== 'admin') {
+            goto('/login');
+        } else {
+            loadEditorContent(); 
+        }
+    });
+
+    async function loadEditorContent() {
+        try {
+            const res = await fetch(`${API_URL}/rooms/${roomId}/content`, { headers: { 'Authorization': `Bearer ${authStore.token}` } });
+            const json = await res.json();
+            if (json.success) {
+                activeMateri = json.data.room;
+                if (json.data.questions && json.data.questions.length > 0) {
+                    totalSoal = json.data.questions;
+                }
+            } else {
+                alert("Gagal memuat materi."); goto('/materi');
+            }
+        } catch (err) { console.error(err); goto('/materi'); }
+    }
+
+    async function simpanKontenMateri() {
+        if (!totalSoal[0].question_text) { alert("Harap isi pertanyaan minimal untuk Soal 1."); return; }
+        isSaving = true;
+        try {
+            const res = await fetch(`${API_URL}/rooms/${roomId}/save-content`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
+                body: JSON.stringify({ video_url: "", questions: totalSoal })
+            });
+            const json = await res.json();
+            if (json.success) alert("Berhasil! Semua soal tersimpan.");
+            else alert("Gagal menyimpan: " + json.error);
+        } catch (err) { alert("Gagal terhubung ke server."); } 
+        finally { isSaving = false; }
+    }
+
+    // FUNGSI BARU: Mengirim gambar ke backend Golang
+    async function prosesFileGambar(event: Event, indexSoal: number) {
+        const input = event.target as HTMLInputElement;
+        if (!input.files || input.files.length === 0) return;
+        
+        const file = input.files[0];
+        if (!file.type.startsWith('image/')) {
+            alert("Harap unggah file berformat gambar (JPG/PNG).");
+            return;
+        }
+
+        isUploadingImg = true;
+        try {
+            const formData = new FormData();
+            formData.append('image', file);
+
+            const res = await fetch(`${API_URL}/upload-image`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` },
+                body: formData 
+            });
+
+            const json = await res.json();
+            if (json.success) {
+                // Kunci URL permanen dari server ke array soal saat ini
+                totalSoal[indexSoal].image_url = json.data.image_url;
+            } else {
+                alert("Gagal mengunggah gambar: " + json.error);
+            }
+        } catch (err) {
+            alert("Koneksi internet bermasalah saat mengunggah gambar.");
+        } finally {
+            isUploadingImg = false;
+            input.value = ''; // Reset input
+        }
+    }
+
+    function hapusGambar(indexSoal: number) {
+        totalSoal[indexSoal].image_url = '';
+    }
+
+    function tambahSoal() {
+        totalSoal = [...totalSoal, { question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: '', image_url: '' }];
+        activeTab = totalSoal.length;
+        (document.activeElement as HTMLElement)?.blur();
+    }
+</script>
+
+<svelte:head>
+    <title>Editor Induksi - {activeMateri?.title || 'Loading...'}</title>
+    <script type="module" src="https://unpkg.com/cally"></script>
+</svelte:head>
+
+<div class="min-h-screen bg-base-200 pb-32">
+    <div class="navbar bg-neutral text-neutral-content shadow-lg px-4 lg:px-8 sticky top-0 z-40">
+        <div class="flex-1"><a class="btn btn-ghost text-xl font-bold">Editor Admin TCM</a></div>
+        <div class="flex-none gap-2">
+            <button onclick={simpanKontenMateri} disabled={isSaving || isUploadingImg} class="btn btn-sm btn-success text-white border-none shadow-md">
+                {#if isSaving}<span class="loading loading-spinner loading-xs"></span>{:else}Simpan{/if}
+            </button>
+            <button onclick={() => goto('/materi')} class="btn btn-sm btn-outline text-white">Kembali</button>
+        </div>
+    </div>
+
+    <main class="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto relative">
+        {#if !activeMateri}
+            <div class="flex flex-col items-center justify-center h-64"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+        {:else}
+            <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+                <div>
+                    <h2 class="text-2xl font-bold">{activeMateri.title}</h2>
+                    <span class="badge badge-primary mt-1 capitalize">Mode: {activeMateri.type}</span>
+                </div>
+                <div class="relative z-30">
+                    <button popovertarget="cally-popover1" class="btn btn-outline bg-base-100" id="cally1" style="anchor-name:--cally1">📅 {selectedDate}</button>
+                    <div popover id="cally-popover1" class="dropdown bg-base-100 rounded-box shadow-lg p-2" style="position-anchor:--cally1">
+                        <calendar-date class="cally" onchange={(e) => selectedDate = e.target.value}><calendar-month></calendar-month></calendar-date>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tabs tabs-box w-full mb-8 bg-base-100 p-2 shadow-sm rounded-box overflow-x-auto">
+                {#each totalSoal as s, index}
+                    <input type="radio" name="my_tabs_1" class="tab font-bold text-lg px-6" aria-label="Soal {index + 1}" checked={activeTab === (index + 1)} onchange={() => activeTab = (index + 1)} />
+                {/each}
+            </div>
+
+            <div class="w-full flex flex-col items-center mb-8 relative group">
+                {#if isUploadingImg}
+                    <div class="carousel rounded-box w-full max-w-2xl h-64 bg-base-200 border border-base-300 flex flex-col items-center justify-center shadow-inner">
+                        <span class="loading loading-spinner text-primary loading-lg"></span>
+                        <p class="mt-4 text-sm font-bold opacity-70">Mengunggah gambar ke server...</p>
+                    </div>
+                {:else if totalSoal[activeTab - 1].image_url}
+                    <div class="carousel rounded-box w-full max-w-2xl h-80 bg-base-300 border border-base-300 relative overflow-hidden shadow-md">
+                        <img src={totalSoal[activeTab - 1].image_url} class="w-full h-full object-contain bg-black/10" alt="Pendukung Soal" />
+                        
+                        <div class="absolute top-4 right-4 flex gap-2">
+                            <label class="btn btn-sm btn-circle btn-primary shadow-lg cursor-pointer tooltip tooltip-left" data-tip="Ganti Gambar">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                <input type="file" accept="image/*" class="hidden" onchange={(e) => prosesFileGambar(e, activeTab - 1)} />
+                            </label>
+                            <button onclick={() => hapusGambar(activeTab - 1)} class="btn btn-sm btn-circle btn-error shadow-lg tooltip tooltip-left" data-tip="Hapus Gambar">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                            </button>
+                        </div>
+                    </div>
+                {:else}
+                    <label class="carousel rounded-box w-full max-w-2xl h-64 bg-base-100 border-2 border-dashed border-base-300 flex flex-col items-center justify-center cursor-pointer hover:border-primary hover:bg-base-200 transition-all shadow-sm">
+                        <div class="p-4 bg-base-200 rounded-full mb-3 text-base-content/50">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                        </div>
+                        <span class="opacity-70 font-bold text-lg">Unggah Gambar Soal {activeTab}</span>
+                        <span class="opacity-50 text-sm mt-1">Format JPG, PNG, atau WEBP</span>
+                        <input type="file" accept="image/*" class="hidden" onchange={(e) => prosesFileGambar(e, activeTab - 1)} />
+                    </label>
+                {/if}
+            </div>
+
+            <div class="bg-base-100 border border-base-300 p-4 sm:p-8 rounded-box shadow-sm mb-8">
+                <div class="card bg-base-200 border border-base-300 mb-8">
+                    <div class="card-body p-4 sm:p-6">
+                        <textarea bind:value={totalSoal[activeTab - 1].question_text} class="textarea textarea-ghost w-full text-lg font-medium resize-y p-0 focus:bg-transparent" rows="2" placeholder="Ketik pertanyaan Soal {activeTab} di sini..."></textarea>
+                    </div>
+                </div>
+                <div class="flex flex-col w-full gap-4">
+                    {#each ['A', 'B', 'C', 'D', 'E'] as opsi}
+                        <div class="flex flex-col sm:flex-row items-center gap-3 w-full bg-base-200 p-2 rounded-xl border border-base-300 focus-within:border-primary transition-colors">
+                            <span class="font-bold text-lg ml-2">{opsi}.</span>
+                            <input bind:value={totalSoal[activeTab - 1][`choice_${opsi.toLowerCase()}`]} type="text" placeholder="Teks jawaban opsi {opsi}" class="input input-ghost w-full focus:bg-transparent" />
+                            <div class="divider divider-horizontal m-0 hidden sm:flex"></div>
+                            <div class="inline-flex items-center gap-2 shrink-0 sm:mr-4">
+                                <label for="switch_{activeTab}_{opsi}" class="text-base-content/60 text-xs font-bold cursor-pointer">Salah</label>
+                                <div class="relative inline-block w-11 h-5">
+                                    <input bind:group={totalSoal[activeTab - 1].correct_choice} id="switch_{activeTab}_{opsi}" type="radio" name="kunci_{activeTab}" value={opsi} class="peer appearance-none w-11 h-5 bg-base-300 rounded-full checked:bg-success cursor-pointer transition-colors duration-300" />
+                                    <label for="switch_{activeTab}_{opsi}" class="absolute top-0 left-0 w-5 h-5 bg-base-100 rounded-full border border-base-300 shadow-sm transition-transform duration-300 peer-checked:translate-x-6 peer-checked:border-success cursor-pointer"></label>
+                                </div>
+                                <label for="switch_{activeTab}_{opsi}" class="text-base-content/60 text-xs font-bold cursor-pointer">Benar</label>
+                            </div>
+                        </div>
+                    {/each}
+                </div>
+                <div class="divider mt-12 mb-6">Navigasi</div>
+                <div class="flex justify-center w-full">
+                    <div class="join grid grid-cols-2 w-64 shadow-sm">
+                        <button class="join-item btn btn-outline" disabled={activeTab === 1} onclick={() => activeTab -= 1}>Sebelumnya</button>
+                        <button class="join-item btn btn-outline" disabled={activeTab === totalSoal.length} onclick={() => activeTab += 1}>Selanjutnya</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="fab fab-bottom fab-end fixed bottom-8 right-8 z-50">
+                <div tabindex="0" role="button" class="btn btn-lg btn-circle btn-accent shadow-2xl"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg></div>
+                <button onclick={tambahSoal} class="btn btn-circle tooltip tooltip-left" data-tip="Tambah Soal Baru"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" /></svg></button>
+            </div>
+        {/if}
+    </main>
+</div>
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { page } from '$app/stores';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api/admin';
+    const roomId = $page.params.id;
+
+    let activeMateri = $state<any>(null);
+    let isSaving = $state(false);
+    
+    let slides = $state<any[]>([]); 
+    let activeSlide = $state(0);
+
+    let time = $state(0);
+    let duration = $state(0);
+    let paused = $state(true);
+    let showControls = $state(true);
+    let showControlsTimeout: any;
+    let lastMouseDown = $state<Date | null>(null);
+
+    let isUploadingVideo = $state(false);
+    let isDragging = $state(false);
+
+    onMount(() => {
+        if (!authStore.isLoggedIn || authStore.user?.role !== 'admin') {
+            goto('/login');
+        } else {
+            loadEditorContent(); 
+        }
+    });
+
+    async function loadEditorContent() {
+        try {
+            const res = await fetch(`${API_URL}/rooms/${roomId}/content`, { headers: { 'Authorization': `Bearer ${authStore.token}` } });
+            const json = await res.json();
+            if (json.success) {
+                activeMateri = json.data.room;
+                
+                let loadedSlides: any[] = [];
+                if (json.data.segments) {
+                    json.data.segments.forEach((s: any) => {
+                        loadedSlides[s.order_index] = { type: 'video', url: s.video_url };
+                    });
+                }
+                if (json.data.questions) {
+                    json.data.questions.forEach((q: any) => {
+                        loadedSlides[q.order_index] = { type: 'question', data: q };
+                    });
+                }
+                
+                slides = loadedSlides.filter(s => s !== undefined);
+            } else {
+                alert("Gagal memuat materi."); goto('/materi');
+            }
+        } catch (err) { console.error(err); goto('/materi'); }
+    }
+
+    async function simpanKontenMateri() {
+        isSaving = true;
+        try {
+            const res = await fetch(`${API_URL}/rooms/${roomId}/save-content`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
+                body: JSON.stringify({ slides: slides })
+            });
+            const json = await res.json();
+            if (json.success) alert("Berhasil! Semua sequence tersimpan.");
+            else alert("Gagal menyimpan: " + json.error);
+        } catch (err) { alert("Gagal terhubung ke server."); } 
+        finally { isSaving = false; }
+    }
+
+    async function prosesFileVideo(file: File, slideIndex: number) {
+        if (!file.type.startsWith('video/')) {
+            alert("Harap unggah file berformat Video (MP4)."); return;
+        }
+        isUploadingVideo = true;
+        try {
+            const formData = new FormData();
+            formData.append('video', file);
+
+            const res = await fetch(`${API_URL}/upload-video`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` },
+                body: formData 
+            });
+
+            const json = await res.json();
+            if (json.success) slides[slideIndex].url = json.data.video_url;
+            else alert("Gagal mengunggah video: " + json.error);
+        } catch (err) { alert("Koneksi bermasalah saat mengunggah video."); } 
+        finally { isUploadingVideo = false; }
+    }
+
+    function tambahSlideVideo() {
+        slides = [...slides, { type: 'video', url: '' }];
+        activeSlide = slides.length - 1;
+        resetVideoState();
+    }
+
+    function tambahSlideSoal() {
+        slides = [...slides, { 
+            type: 'question', 
+            data: { question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: '' } 
+        }];
+        activeSlide = slides.length - 1;
+    }
+
+    // FUNGSI HAPUS: Bisa menghapus semua slide sampai kosong (0)
+    function hapusSlide() {
+        slides = slides.filter((_, i) => i !== activeSlide);
+        if (slides.length > 0) {
+            activeSlide = Math.max(0, activeSlide - 1);
+            if(slides[activeSlide].type === 'video') resetVideoState();
+        } else {
+            activeSlide = 0; // Reset state
+        }
+    }
+
+    function getLabelTab(index: number) {
+        let count = 0;
+        for (let i = 0; i <= index; i++) {
+            if (slides[i].type === slides[index].type) count++;
+        }
+        return slides[index].type === 'video' ? `Video ${count}` : `Soal ${count}`;
+    }
+
+    function resetVideoState() { time = 0; duration = 0; paused = true; }
+    function handleMove(e: any) { clearTimeout(showControlsTimeout); showControlsTimeout = setTimeout(() => (showControls = false), 2500); showControls = true; if (!duration) return; if (e.type !== 'touchmove' && !(e.buttons & 1)) return; const clientX = e.type === 'touchmove' ? e.touches[0].clientX : e.clientX; const { left, right } = e.currentTarget.getBoundingClientRect(); time = (duration * (clientX - left)) / (right - left); }
+    function handleMousedown() { lastMouseDown = new Date(); }
+    function handleMouseup(e: any) { if (lastMouseDown && (new Date().getTime() - lastMouseDown.getTime() < 300)) { if (paused) e.currentTarget.play(); else e.currentTarget.pause(); } }
+    function formatTime(seconds: number) { if (isNaN(seconds)) return '0:00'; const m = Math.floor(seconds / 60); let s: any = Math.floor(seconds % 60); if (s < 10) s = '0' + s; return `${m}:${s}`; }
+    function handleDrop(e: DragEvent, index: number) { e.preventDefault(); isDragging = false; if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) prosesFileVideo(e.dataTransfer.files[0], index); }
+</script>
+
+<svelte:head>
+    <title>Sequence Editor - {activeMateri?.title || 'Loading...'}</title>
+</svelte:head>
+
+<div class="min-h-screen bg-base-200 pb-32">
+    <div class="navbar bg-neutral text-neutral-content shadow-lg px-4 lg:px-8 sticky top-0 z-40">
+        <div class="flex-1"><a class="btn btn-ghost text-xl font-bold">Sequence Editor TCM</a></div>
+        <div class="flex-none gap-2">
+            <button onclick={simpanKontenMateri} disabled={isSaving || isUploadingVideo} class="btn btn-sm btn-success text-white border-none shadow-md">
+                {#if isSaving}<span class="loading loading-spinner loading-xs"></span>{:else}Simpan Sequence{/if}
+            </button>
+            <button onclick={() => goto('/materi')} class="btn btn-sm btn-outline text-white">Kembali</button>
+        </div>
+    </div>
+
+    <main class="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto relative">
+        <div class="mb-6">
+            <h2 class="text-2xl font-bold">{activeMateri?.title || 'Memuat...'}</h2>
+            <span class="badge badge-secondary mt-1 capitalize">Mode: Sequence Refreshment</span>
+        </div>
+
+        {#if slides.length > 0}
+            <div class="flex flex-wrap gap-2 mb-8 bg-base-100 p-3 shadow-sm rounded-box border border-base-300">
+                {#each slides as slide, index}
+                    <button onclick={() => { activeSlide = index; if(slide.type === 'video') resetVideoState(); }} class="btn btn-sm {activeSlide === index ? 'btn-primary' : 'btn-ghost'} flex items-center gap-1 transition-all">
+                        {#if slide.type === 'video'}
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                            {getLabelTab(index)}
+                        {:else}
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                            {getLabelTab(index)}
+                        {/if}
+                    </button>
+                {/each}
+            </div>
+
+            <div class="card bg-base-100 shadow-xl border border-base-300 min-h-[400px] overflow-visible relative">
+                
+                <div class="absolute -top-3 -right-3 z-30">
+                    <button onclick={hapusSlide} class="btn btn-error btn-sm shadow-md hover:scale-105 transition-transform text-white">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                        Hapus Slide
+                    </button>
+                </div>
+
+                <div class="card-body p-6 sm:p-10 relative">
+
+                    {#if slides[activeSlide].type === 'video'}
+                        <h3 class="font-bold text-xl mb-4 text-center">Tayangan Video</h3>
+                        
+                        {#if isUploadingVideo}
+                            <div class="w-full h-80 rounded-2xl flex flex-col items-center justify-center bg-base-200 border border-base-300 gap-2">
+                                <span class="loading loading-spinner loading-lg text-primary"></span>
+                                <p class="font-bold opacity-70">Mengunggah file video...</p>
+                            </div>
+                        {:else if !slides[activeSlide].url}
+                            <div role="region" class="w-full h-80 border-4 border-dashed rounded-2xl flex flex-col items-center justify-center p-6 gap-3 transition-colors {isDragging ? 'border-primary bg-primary/10' : 'border-base-300 bg-base-200'}" ondragover={(e) => { e.preventDefault(); isDragging = true; }} ondragleave={() => isDragging = false} ondrop={(e) => handleDrop(e, activeSlide)}>
+                                <div class="text-center">
+                                    <p class="font-bold text-lg">Tarik & Lepas Video ke sini</p>
+                                    <p class="text-sm opacity-60 mt-1">Format MP4 (H.264)</p>
+                                </div>
+                                <input type="file" accept="video/mp4,video/x-m4v,video/*" class="file-input file-input-bordered file-input-primary w-full max-w-xs mt-2" onchange={(e) => { const t = e.target as HTMLInputElement; if(t.files?.length) prosesFileVideo(t.files[0], activeSlide); }} />
+                            </div>
+                        {:else}
+                            <div class="relative flex flex-col items-center justify-center w-full bg-black rounded-xl overflow-hidden shadow-2xl aspect-video">
+                                <video src={slides[activeSlide].url} onmousemove={handleMove} ontouchmove={e => { e.preventDefault(); handleMove(e); }} onmousedown={handleMousedown} onmouseup={handleMouseup} bind:currentTime={time} bind:duration bind:paused class="w-full h-full object-contain cursor-pointer"></video>
+                                <div class="absolute top-0 left-0 w-full transition-opacity duration-700 bg-gradient-to-b from-black/80 to-transparent pointer-events-none" style="opacity: {duration && showControls ? 1 : 0}">
+                                    <progress class="custom-progress" value={time / duration || 0}></progress>
+                                    <div class="flex w-full justify-between px-4 py-3">
+                                        <span class="font-mono text-white text-lg drop-shadow-md w-16">{formatTime(time)}</span>
+                                        <span class="text-white/80 text-sm drop-shadow-md pt-1">Klik layar untuk {paused ? 'putar' : 'jeda'} / Geser navigasi</span>
+                                        <span class="font-mono text-white text-lg drop-shadow-md text-right w-16">{formatTime(duration)}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="flex justify-center mt-6">
+                                <button onclick={() => slides[activeSlide].url = ''} class="btn btn-sm btn-error btn-outline">Ganti Video Ini</button>
+                            </div>
+                        {/if}
+
+                    {:else if slides[activeSlide].type === 'question'}
+                        <h3 class="font-bold text-xl mb-4 pr-10">Edit Pertanyaan</h3>
+                        <textarea bind:value={slides[activeSlide].data.question_text} class="textarea textarea-bordered w-full text-lg mb-6 bg-base-200" rows="3" placeholder="Ketik pertanyaan di sini..."></textarea>
+                        
+                        <div class="flex flex-col w-full gap-4">
+                            {#each ['A', 'B', 'C', 'D', 'E'] as opsi}
+                                <div class="flex flex-col sm:flex-row items-center gap-3 w-full bg-base-200 p-2 rounded-xl border border-base-300">
+                                    <span class="font-bold text-lg ml-2">{opsi}.</span>
+                                    <input bind:value={slides[activeSlide].data[`choice_${opsi.toLowerCase()}`]} type="text" placeholder="Jawaban opsi {opsi}" class="input w-full bg-base-100" />
+                                    
+                                    <div class="inline-flex items-center gap-2 shrink-0 sm:mr-4 ml-auto sm:ml-0">
+                                        <label class="text-base-content/60 text-xs font-bold">Salah</label>
+                                        <div class="relative inline-block w-11 h-5">
+                                            <input bind:group={slides[activeSlide].data.correct_choice} type="radio" name="kunci_{activeSlide}" value={opsi} class="peer appearance-none w-11 h-5 bg-base-300 rounded-full checked:bg-success cursor-pointer transition-colors" />
+                                            <label class="absolute top-0 left-0 w-5 h-5 bg-base-100 rounded-full border border-base-300 shadow-sm transition-transform peer-checked:translate-x-6 peer-checked:border-success pointer-events-none"></label>
+                                        </div>
+                                        <label class="text-base-content/60 text-xs font-bold">Benar</label>
+                                    </div>
+                                </div>
+                            {/each}
+                        </div>
+                    {/if}
+
+                    <div class="divider mt-12 mb-6">Navigasi Slide</div>
+                    <div class="flex justify-between w-full">
+                        <button class="btn btn-outline" disabled={activeSlide === 0} onclick={() => { activeSlide -= 1; if(slides[activeSlide].type === 'video') resetVideoState(); }}>Sebelumnya</button>
+                        <button class="btn btn-outline" disabled={activeSlide === slides.length - 1} onclick={() => { activeSlide += 1; if(slides[activeSlide].type === 'video') resetVideoState(); }}>Selanjutnya</button>
+                    </div>
+                </div>
+            </div>
+        {:else}
+            <div class="flex flex-col items-center justify-center h-80 border-2 border-dashed border-base-300 rounded-box text-base-content/50 bg-base-100 mt-8 shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 text-base-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                <p class="font-bold text-xl text-center px-4">Modul Masih Kosong</p>
+                <p class="text-sm mt-2 text-center max-w-md">Gunakan menu di sudut kanan bawah untuk mulai menyusun materi (Video atau Soal).</p>
+            </div>
+        {/if}
+
+        <div class="fixed bottom-8 right-8 z-50 flex flex-col gap-3 items-end group">
+            <button onclick={tambahSlideSoal} class="btn btn-circle btn-info text-white shadow-xl translate-y-10 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-300 tooltip tooltip-left" data-tip="Tambah Soal">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+            </button>
+            <button onclick={tambahSlideVideo} class="btn btn-circle btn-secondary text-white shadow-xl translate-y-5 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all duration-200 tooltip tooltip-left" data-tip="Tambah Video">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+            </button>
+            <button class="btn btn-lg btn-circle btn-primary shadow-2xl peer">
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-8 group-hover:rotate-45 transition-transform duration-300"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+            </button>
+        </div>
+    </main>
+</div>
+
+<style>
+    .custom-progress { display: block; width: 100%; height: 8px; -webkit-appearance: none; appearance: none; pointer-events: auto; cursor: pointer; }
+    .custom-progress::-webkit-progress-bar { background-color: rgba(0, 0, 0, 0.4); }
+    .custom-progress::-webkit-progress-value { background-color: var(--color-primary, #4f46e5); }
+</style>
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api/admin';
+
+    let daftarMateri = $state<any[]>([]);
+    let selectedRooms = $state<number[]>([]);
+    
+    // --- STATE UNTUK MENU NAVIGATION ---
+    let isCompact = $state(false);
+
+    onMount(() => {
+        if (!authStore.isLoggedIn) {
+            goto('/login');
+        } else if (authStore.user?.role !== 'admin') {
+            goto('/dashboard');
+        } else {
+            fetchMateri(); 
+        }
+    });
+
+    function handleLogout() {
+        authStore.logout();
+        goto('/login');
+    }
+
+    async function fetchMateri() {
+        try {
+            const res = await fetch(`${API_URL}/rooms`, { headers: { 'Authorization': `Bearer ${authStore.token}` } });
+            const json = await res.json();
+            if (json.success) daftarMateri = json.data || [];
+        } catch (err) { console.error(err); }
+    }
+
+    async function buatMateriBaru(jenis: string) {
+        const title = prompt(`Masukkan Judul Materi ${jenis}:`, `Pelatihan ${jenis} Baru`);
+        if (!title) return;
+        try {
+            const res = await fetch(`${API_URL}/rooms`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
+                body: JSON.stringify({ title: title, type: jenis.toLowerCase() })
+            });
+            const json = await res.json();
+            if (json.success) {
+                fetchMateri();
+                (document.activeElement as HTMLElement)?.blur();
+            } else { alert("Gagal: " + json.error); }
+        } catch (err) { alert("Koneksi ke server gagal."); }
+    }
+
+    async function buatSessionDariPilihan() {
+        if (selectedRooms.length === 0) return;
+        const title = prompt("Beri nama Sesi Ruangan:", "Sesi Ujian Baru");
+        if (!title) return;
+        try {
+            const res = await fetch(`${API_URL}/sessions`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
+                body: JSON.stringify({ title: title, room_ids: selectedRooms })
+            });
+            const json = await res.json();
+            if (json.success) {
+                alert(`BERHASIL!\nSesi Kelas dibuat.\nKODE ROOM ANDA: ${json.data.code}`);
+                selectedRooms = [];
+            } else { alert("Gagal: " + json.error); }
+        } catch (err) { alert("Koneksi ke server gagal."); }
+    }
+
+    function togglePilihMateri(id: number, event: Event) {
+        event.stopPropagation();
+        selectedRooms = selectedRooms.includes(id) ? selectedRooms.filter(r => r !== id) : [...selectedRooms, id];
+    }
+</script>
+
+<svelte:head>
+    <title>Manajemen Materi K3</title>
+</svelte:head>
+
+<div class="drawer lg:drawer-open">
+    <input id="main-drawer" type="checkbox" class="drawer-toggle" />
+    
+    <div class="drawer-content flex flex-col bg-base-200 min-h-screen pb-32">
+        <div class="navbar bg-base-100 shadow-sm sticky top-0 z-40 px-2 sm:px-4">
+            <div class="navbar-start flex items-center gap-1 sm:gap-2">
+                <label for="main-drawer" class="btn btn-square btn-ghost lg:hidden">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
+                </label>
+                <button onclick={() => isCompact = !isCompact} class="btn btn-square btn-ghost hidden lg:flex">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg>
+                </button>
+                <a class="btn btn-ghost text-xl font-bold px-1">Manajemen Materi</a>
+            </div>
+            
+            <div class="navbar-end gap-2 sm:gap-3">
+                <div class="dropdown dropdown-end ml-1">
+                    <div tabindex="0" role="button" class="btn btn-ghost btn-circle avatar border border-base-300">
+                        <div class="w-9 rounded-full">
+                            <img alt="Profile" src="https://img.daisyui.com/images/stock/photo-1534528741775-53994a69daeb.webp" />
+                        </div>
+                    </div>
+                    <ul tabindex="-1" class="menu menu-sm dropdown-content bg-base-100 rounded-box z-1 mt-3 w-40 p-2 shadow-xl border border-base-200">
+                        <li class="menu-title text-center text-primary font-bold">{authStore.user?.name || 'Admin'}</li>
+                        <li><button onclick={handleLogout} class="text-error mt-2 font-bold justify-center">Keluar</button></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <main class="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto w-full relative">
+            <div class="mb-8">
+                <h1 class="text-3xl font-extrabold text-base-content">Modul Pelatihan</h1>
+                <p class="text-base-content/70 mt-2">Buat materi baru, lalu centang modul untuk membuat <b>Sesi Room Key</b>.</p>
+            </div>
+
+            {#if daftarMateri.length === 0}
+                <div class="flex flex-col items-center justify-center h-64 border-2 border-dashed border-base-300 rounded-box text-base-content/50">
+                    <p class="text-lg font-medium">Belum ada materi atau mengambil data...</p>
+                </div>
+            {:else}
+                <div class="flex flex-wrap gap-6">
+                    {#each daftarMateri as materi}
+                        <div class="card card-dash bg-base-100 w-80 shadow-md transition-all relative {selectedRooms.includes(materi.id) ? 'border-primary ring-2 ring-primary ring-offset-2 ring-offset-base-200' : 'hover:shadow-xl hover:border-primary'}">
+                            <div class="absolute top-4 right-4 z-20 tooltip tooltip-left" data-tip="Pilih Modul Ini">
+                                <label class="cursor-pointer label p-0">
+                                    <input type="checkbox" class="checkbox checkbox-primary checkbox-lg border-2" checked={selectedRooms.includes(materi.id)} onchange={(e) => togglePilihMateri(materi.id, e)} />
+                                </label>
+                            </div>
+                            <button onclick={() => goto(`/materi/${materi.type.toLowerCase()}/${materi.id}`)} class="card-body p-5 text-left group w-full cursor-pointer">
+                                <div class="badge {materi.type === 'induksi' ? 'badge-primary' : 'badge-secondary'} mb-2 capitalize">{materi.type}</div>
+                                <h2 class="card-title text-xl group-hover:text-primary transition-colors pr-12 leading-tight">{materi.title}</h2>
+                                <div class="flex justify-between items-end mt-4 w-full">
+                                    <p class="text-xs opacity-50 font-mono">ID: {materi.id}</p>
+                                    <p class="text-xs opacity-50">Dibuat: {materi.created_at ? materi.created_at.split('T')[0] : '-'}</p>
+                                </div>
+                            </button>
+                        </div>
+                    {/each}
+                </div>
+            {/if}
+
+            {#if selectedRooms.length > 0}
+                <div class="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 animate-bounce">
+                    <div class="bg-primary text-primary-content px-6 py-4 rounded-full shadow-2xl flex items-center gap-4">
+                        <span class="font-bold text-lg"><span class="badge badge-lg bg-base-100 text-primary border-none mr-2 font-bold">{selectedRooms.length}</span> Modul Terpilih</span>
+                        <button onclick={buatSessionDariPilihan} class="btn btn-neutral btn-sm rounded-full">Buat Kunci Room ➔</button>
+                    </div>
+                </div>
+            {/if}
+
+            <div class="fab fab-bottom fab-end fixed bottom-8 right-8 z-40">
+                <div tabindex="0" role="button" class="btn btn-lg btn-circle btn-accent shadow-2xl"><svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg></div>
+                <button onclick={() => buatMateriBaru('Induksi')} class="btn btn-circle btn-primary tooltip tooltip-left" data-tip="Buat Induksi"><span class="font-bold">IN</span></button>
+                <button onclick={() => buatMateriBaru('Refreshment')} class="btn btn-circle btn-secondary tooltip tooltip-left" data-tip="Buat Refreshment"><span class="font-bold">RF</span></button>
+            </div>
+        </main>
+    </div>
+
+    <div class="drawer-side z-50">
+        <label for="main-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
+        <div class="flex flex-col min-h-full bg-base-100 border-r border-base-300 transition-all duration-300 overflow-hidden {isCompact ? 'w-20' : 'w-64'}">
+            <ul class="menu w-full grow mt-4 px-2 gap-2">
+                <li>
+                    <button class={isCompact ? 'tooltip tooltip-right' : ''} data-tip="Dashboard" onclick={() => goto('/dashboard')}>
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-linejoin="round" stroke-linecap="round" stroke-width="2" fill="none" stroke="currentColor" class="my-1.5 inline-block size-5 shrink-0"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"></path><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+                        {#if !isCompact}<span class="font-medium ml-2 whitespace-nowrap">Dashboard</span>{/if}
+                    </button>
+                </li>
+                <li>
+                    <button class={isCompact ? 'tooltip tooltip-right text-secondary' : 'text-secondary'} data-tip="Manajemen Materi" onclick={() => goto('/materi')}>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="my-1.5 inline-block size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+                        {#if !isCompact}<span class="font-bold ml-2 whitespace-nowrap">Materi</span>{/if}
+                    </button>
+                </li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+
+
+
+<script lang="ts">
+    import { onMount } from 'svelte';
+    import { goto } from '$app/navigation';
+    import { authStore } from '$lib/stores/auth.svelte';
+
+    const API_URL = 'http://172.26.200.91:8090/api'; 
+
+    let isCompact = $state(false);
+
+    // State untuk Modal & Input Room
+    let roomCode = $state('');
+    let isJoining = $state(false);
+    let errorMessage = $state('');
+
+    // State untuk Menampung Kelas/Materi Peserta secara Real-time
+    let listMateriPeserta = $state<any[]>([]);
+
+    // Logika Hitung Statistik Otomatis Berdasarkan Data Nyata DB
+    let totalMateri = $derived(listMateriPeserta.length);
+    let sudahDikerjakan = $derived(listMateriPeserta.filter(m => m.status === 'selesai').length);
+    let belumDikerjakan = $derived(totalMateri - sudahDikerjakan);
+
+    onMount(() => {
+        if (!authStore.isLoggedIn) {
+            goto('/login');
+        } else {
+            loadParticipantRooms(); 
+        }
+    });
+
+    function handleLogout() {
+        authStore.logout();
+        goto('/login');
+    }
+
+    async function loadParticipantRooms() {
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms`, {
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            const json = await res.json();
+            if (json.success) {
+                listMateriPeserta = json.data || [];
+            }
+        } catch (err) {
+            console.error("Gagal load materi peserta:", err);
+        }
+    }
+
+    async function handleJoinRoom(e: SubmitEvent) {
+        e.preventDefault();
+        errorMessage = '';
+        const cleanedCode = roomCode.trim().toUpperCase();
+
+        if (cleanedCode.length < 4) {
+            errorMessage = 'Kode kupon terlalu pendek.';
+            return;
+        }
+
+        isJoining = true;
+
+        try {
+            const res = await fetch(`${API_URL}/sessions/join`, {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${authStore.token}` 
+                },
+                body: JSON.stringify({ code: cleanedCode })
+            });
+            
+            const json = await res.json();
+            
+            if (json.success) {
+                const modal = document.getElementById('room_modal') as HTMLDialogElement;
+                modal.close();
+                roomCode = '';
+                
+                alert("Berhasil! Anda telah terdaftar ke pelatihan ini.");
+                loadParticipantRooms(); 
+            } else {
+                errorMessage = json.error || 'Gagal masuk room.';
+            }
+        } catch (err) {
+            errorMessage = 'Koneksi ke server gagal.';
+        } finally {
+            isJoining = false;
+        }
+    }
+
+    // FUNGSI RESET TESTING
+    async function handleResetPelatihan() {
+        const konfirmasi = confirm("Yakin ingin menghapus seluruh riwayat pelatihan Anda untuk keperluan testing?");
+        if (!konfirmasi) return;
+
+        try {
+            const res = await fetch(`${API_URL}/participant/rooms/reset`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            const json = await res.json();
+            if (json.success) {
+                alert(json.message);
+                loadParticipantRooms(); 
+            } else {
+                alert("Gagal mereset: " + json.error);
+            }
+        } catch (err) {
+            alert("Gagal terhubung ke server.");
+        }
+    }
+</script>
+
+<div class="drawer lg:drawer-open">
+    <input id="main-drawer" type="checkbox" class="drawer-toggle" />
+    
+    <div class="drawer-content flex flex-col bg-base-200 min-h-screen">
+        <div class="navbar bg-base-100 shadow-sm sticky top-0 z-30 px-2 sm:px-4">
+            <div class="navbar-start flex items-center gap-1 sm:gap-2">
+                <label for="main-drawer" class="btn btn-square btn-ghost lg:hidden"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg></label>
+                <button onclick={() => isCompact = !isCompact} class="btn btn-square btn-ghost hidden lg:flex"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" /></svg></button>
+                <a class="btn btn-ghost text-xl font-bold px-1">Pelatihan K3 Tambang</a>
+            </div>
+            
+            <div class="navbar-end gap-2 sm:gap-3">
+                <div class="dropdown dropdown-end ml-1">
+                    <div tabindex="0" role="button" class="btn btn-ghost btn-circle avatar border border-base-300">
+                        <div class="w-9 rounded-full"><img alt="Profile" src="https://img.daisyui.com/images/stock/photo-1534528741775-53994a69daeb.webp" /></div>
+                    </div>
+                    <ul tabindex="-1" class="menu menu-sm dropdown-content bg-base-100 rounded-box z-1 mt-3 w-40 p-2 shadow-2xl border border-base-200">
+                        <li class="menu-title text-center text-primary font-bold">{authStore.user?.name || 'User'}</li>
+                        {#if authStore.user?.role === 'admin'}
+                            <li><button onclick={() => goto('/materi')} class="text-secondary font-bold">Menu Admin</button></li>
+                        {/if}
+                        <li><button onclick={handleLogout} class="text-error mt-2 font-bold">Keluar</button></li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <main class="p-4 sm:p-6 lg:p-8 flex flex-col gap-8 max-w-5xl w-full mx-auto">
+            <div>
+                <h1 class="text-3xl font-bold text-base-content">Selamat Datang, {authStore.user?.name || 'Peserta'}</h1>
+                <p class="text-base-content/70 mt-1">Silakan masukkan kode room atau pilih materi aktif Anda di bawah.</p>
+            </div>
+
+            <div class="stats stats-vertical lg:stats-horizontal shadow-sm border border-base-300 w-full bg-base-100">
+                <div class="stat">
+                    <div class="stat-title font-medium">Total Materi Diikuti</div>
+                    <div class="stat-value text-primary">{totalMateri}</div>
+                    <div class="stat-desc">Terhubung ke Neon DB</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-title font-medium">Sudah Selesai</div>
+                    <div class="stat-value text-success">{sudahDikerjakan}</div>
+                </div>
+                <div class="stat">
+                    <div class="stat-title font-medium">Belum Dikerjakan</div>
+                    <div class="stat-value text-warning">{belumDikerjakan}</div>
+                </div>
+            </div>
+
+            <div>
+                <h2 class="text-xl font-bold text-base-content mb-4">Materi Pelatihan Anda</h2>
+                
+                {#if listMateriPeserta.length === 0}
+                    <div class="flex flex-col items-center justify-center h-48 border-2 border-dashed border-base-300 rounded-box text-base-content/50 bg-base-100">
+                        <p class="font-medium text-center px-4">Anda belum terdaftar di materi apa pun. Klik menu "Masuk Room" di samping dan masukkan kode kupon.</p>
+                    </div>
+                {:else}
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        {#each listMateriPeserta as materi}
+                            <div class="card bg-base-100 shadow-md border border-base-300 hover:border-primary transition-all">
+                                <div class="card-body p-6 flex flex-col justify-between">
+                                    <div>
+                                        <div class="badge {materi.Room?.type === 'induksi' ? 'badge-primary' : 'badge-secondary'} mb-2 capitalize">{materi.Room?.type || '-'}</div>
+                                        <h3 class="card-title text-xl font-bold text-base-content leading-snug">{materi.Room?.title || 'Materi Tanpa Judul'}</h3>
+                                    </div>
+                                    
+                                    <div class="flex items-center justify-between mt-6 pt-4 border-t border-base-200">
+                                        <span class="text-xs font-bold uppercase font-mono">
+                                            Status: <span class={materi.status === 'selesai' ? 'text-success' : 'text-warning'}>{materi.status === 'selesai' ? 'Selesai' : 'Belum Selesai'}</span>
+                                        </span>
+                                        
+                                        <button onclick={() => goto(`/room/${materi.Room?.type}/${materi.room_id}`)} class="btn btn-sm {materi.status === 'selesai' ? 'btn-outline' : 'btn-primary'} rounded-md">
+                                            {materi.status === 'selesai' ? 'Lihat Nilai' : 'Mulai Ujian ➔'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        {/each}
+                    </div>
+                {/if}
+            </div>
+        </main>
+    </div>
+
+    <div class="drawer-side z-40">
+        <label for="main-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
+        <div class="flex flex-col min-h-full bg-base-100 border-r border-base-300 transition-all duration-300 overflow-hidden {isCompact ? 'w-20' : 'w-64'}">
+            <ul class="menu w-full grow mt-4 px-2 gap-2">
+                <li>
+                    <button class="text-primary font-bold" onclick={() => document.getElementById('room_modal').showModal()}>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="my-1.5 inline-block size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" /></svg>
+                        {#if !isCompact}<span class="font-bold ml-2 whitespace-nowrap">Masuk Room (Kupon)</span>{/if}
+                    </button>
+                </li>
+                <li>
+                    <button class="text-error font-bold mt-2" onclick={handleResetPelatihan}>
+                        <svg xmlns="http://www.w3.org/2000/svg" class="my-1.5 inline-block size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                        {#if !isCompact}<span class="font-bold ml-2 whitespace-nowrap">Reset Testing</span>{/if}
+                    </button>
+                </li>
+            </ul>
+        </div>
+    </div>
+</div>
+
+<dialog id="room_modal" class="modal modal-bottom sm:modal-middle">
+    <div class="modal-box relative">
+        <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost absolute right-4 top-4">✕</button></form>
+        <h3 class="font-bold text-xl mb-1">Masuk Sesi Pelatihan</h3>
+        <p class="text-sm text-base-content/70 mb-6">Silakan ketik kode room (kupon) yang diberikan oleh Instruktur Anda.</p>
+
+        <form onsubmit={handleJoinRoom} class="flex flex-col gap-4">
+            {#if errorMessage}
+                <div role="alert" class="alert alert-error alert-soft p-3 text-sm shadow-sm">
+                    <span>{errorMessage}</span>
+                </div>
+            {/if}
+            <input type="text" bind:value={roomCode} placeholder="Contoh: TCM2026" class="input input-bordered input-lg uppercase font-mono tracking-widest text-center w-full focus:border-primary focus:ring-1 focus:ring-primary" required />
+            <button type="submit" class="btn btn-primary w-full mt-2" disabled={isJoining}>
+                {#if isJoining}<span class="loading loading-spinner"></span> Memverifikasi...{:else}Masuk Room{/if}
+            </button>
+        </form>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button>Tutup</button></form>
+</dialog>
+
+
+
+
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { authStore } from '$lib/stores/auth.svelte';
+
+	onMount(() => {
+		if (authStore.isLoggedIn) {
+			goto(authStore.isAdmin ? '/admin' : '/dashboard');
+		} else {
+			goto('/login');
+		}
+	});
+</script>
