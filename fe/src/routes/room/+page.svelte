@@ -3,8 +3,10 @@
     import { goto } from '$app/navigation';
     import { page } from '$app/stores';
     import { authStore } from '$lib/stores/auth.svelte';
+    import { PUBLIC_API_URL } from '$env/static/public';
+    import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
 
-    const API_URL = 'http://172.26.200.91:8090/api';
+    const API_URL = PUBLIC_API_URL;
     let roomId = $state<string | null>(null);
 
     // --- STATE DARI DATABASE ---
@@ -41,11 +43,11 @@
                 videoSrc = json.data.video_url || '';
                 totalSoal = json.data.questions || [];
             } else {
-                alert(json.error);
+                showAppModal("Error", json.error);
                 goto('/dashboard');
             }
         } catch (err) {
-            alert("Koneksi gagal saat memuat materi.");
+            showAppModal("Error", "Koneksi gagal saat memuat materi.");
             goto('/dashboard');
         }
     }
@@ -64,7 +66,7 @@
 
     async function selesaikanUjian() {
         if (Object.keys(jawabanPeserta).length < totalSoal.length) {
-            const konfirmasi = confirm("Masih ada soal yang belum dijawab. Yakin ingin mengakhiri ujian?");
+            const konfirmasi = await showAppConfirm("Konfirmasi", "Masih ada soal yang belum dijawab. Yakin ingin mengakhiri ujian?");
             if (!konfirmasi) return;
         }
 
@@ -77,11 +79,11 @@
             
             const json = await res.json();
             if (json.success) {
-                alert("Selamat! Anda telah menyelesaikan ujian ini.");
+                showAppModal("Sukses", "Selamat! Anda telah menyelesaikan ujian ini.");
                 goto('/dashboard');
             }
         } catch (err) {
-            alert("Terjadi kesalahan saat menyimpan hasil.");
+            showAppModal("Error", "Terjadi kesalahan saat menyimpan hasil.");
         } finally {
             isSubmitting = false;
         }

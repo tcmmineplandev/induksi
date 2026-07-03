@@ -45,3 +45,39 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 	return json.data as T;
 }
+
+function getToken(): string | null {
+	if (typeof window === 'undefined') return null;
+	const raw = localStorage.getItem('training_app_auth') || sessionStorage.getItem('training_app_auth');
+	if (!raw) return null;
+	try {
+		return JSON.parse(raw).token;
+	} catch {
+		return null;
+	}
+}
+
+// === HISTORY API ===
+export interface TrainingSession {
+	id: number;
+	title: string;
+	code: string;
+	is_active: boolean;
+	created_at: string;
+}
+
+export async function getHistorySessions(): Promise<TrainingSession[]> {
+	const token = getToken();
+	return await apiRequest<TrainingSession[]>('/admin/history/sessions', { token });
+}
+
+export async function getHistoryParticipantsBySession(sessionId: number): Promise<any[]> {
+	const token = getToken();
+	return await apiRequest<any[]>(`/admin/history/sessions/${sessionId}/participants`, { token });
+}
+
+// === CERTIFICATES API ===
+export async function getAllCertificates(): Promise<any[]> {
+	const token = getToken();
+	return await apiRequest<any[]>('/admin/certificates', { token });
+}

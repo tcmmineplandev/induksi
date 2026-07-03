@@ -51,6 +51,7 @@ func RunMigrations() {
 		// TAMBAHAN BARU:
 		&models.TrainingSession{},
 		&models.SessionModule{},
+		&models.Certificate{},
 	)
 	if err != nil {
 		log.Fatalf("Gagal migrasi database: %v", err)

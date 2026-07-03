@@ -1,11 +1,15 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fe/config"
 	"fe/models"
 	"fe/utils"
 	"fmt"
+	"math/rand"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -111,6 +115,7 @@ func GetRoomDetailForParticipant(c *gin.Context) {
 	type QuestionForParticipant struct {
 		ID           uint64 `json:"id"`
 		QuestionText string `json:"question_text"`
+		QuestionType string `json:"question_type"`
 		ChoiceA      string `json:"choice_a"`
 		ChoiceB      string `json:"choice_b"`
 		ChoiceC      string `json:"choice_c"`
@@ -118,18 +123,49 @@ func GetRoomDetailForParticipant(c *gin.Context) {
 		ChoiceE      string `json:"choice_e"`
 		ImageURL     string `json:"image_url,omitempty"`
 		OrderIndex   int    `json:"order_index"`
+		MaxAllowed   int    `json:"max_allowed"`
 	}
-	var questions []QuestionForParticipant
+	var rawQuestions []struct {
+		QuestionForParticipant
+		CorrectChoice string `json:"-"`
+	}
 
 	config.DB.Table("question_bank").
-		Select(`question_bank.id, question_bank.question_text,
+		Select(`question_bank.id, question_bank.question_text, question_bank.question_type,
 				question_bank.choice_a, question_bank.choice_b,
 				question_bank.choice_c, question_bank.choice_d, question_bank.choice_e,
-				question_bank.image_url, room_questions.order_index`).
+				question_bank.image_url, question_bank.correct_choice, room_questions.order_index`).
 		Joins("join room_questions on room_questions.question_id = question_bank.id").
 		Where("room_questions.room_id = ?", roomID).
 		Order("room_questions.order_index asc").
-		Find(&questions)
+		Find(&rawQuestions)
+
+	if room.QuestionLimit > 0 && len(rawQuestions) > room.QuestionLimit {
+		rand.Seed(time.Now().UnixNano())
+		rand.Shuffle(len(rawQuestions), func(i, j int) {
+			rawQuestions[i], rawQuestions[j] = rawQuestions[j], rawQuestions[i]
+		})
+		rawQuestions = rawQuestions[:room.QuestionLimit]
+	}
+
+	var questions []QuestionForParticipant
+	for _, rq := range rawQuestions {
+		q := rq.QuestionForParticipant
+		q.MaxAllowed = 1
+		if rq.QuestionType != "essay" && rq.CorrectChoice != "" {
+			var ccArr []string
+			if err := json.Unmarshal([]byte(rq.CorrectChoice), &ccArr); err == nil && len(ccArr) > 0 {
+				q.MaxAllowed = len(ccArr)
+			} else {
+				// Fallback untuk format "A,C" yang dipisahkan koma
+				parts := strings.Split(rq.CorrectChoice, ",")
+				if len(parts) > 0 && parts[0] != "" {
+					q.MaxAllowed = len(parts)
+				}
+			}
+		}
+		questions = append(questions, q)
+	}
 
 	utils.Success(c, http.StatusOK, gin.H{
 		"room":      room,
@@ -181,25 +217,41 @@ func SubmitExam(c *gin.Context) {
 	tx.Where("participant_id = ?", participant.ID).Delete(&models.ParticipantAnswer{})
 
 	correctCount := 0
+	submittedCount := 0
+
 	for _, q := range questions {
 		qIDStr := fmt.Sprintf("%d", q.ID)
 		selected, answered := input.Answers[qIDStr]
+
+		if answered {
+			submittedCount++
+		}
+
+		// Only store answered questions if QuestionLimit > 0, to avoid inserting blank answers for unassigned random questions
+		if room.QuestionLimit > 0 && !answered {
+			continue
+		}
 
 		if !answered {
 			selected = "-"
 		}
 
-		isCorrect := answered && selected == q.CorrectChoice
-		if isCorrect {
-			correctCount++
-		}
-
 		answer := models.ParticipantAnswer{
 			ParticipantID:  participant.ID,
 			QuestionID:     q.ID,
-			SelectedChoice: selected,
-			IsCorrect:      isCorrect,
 		}
+
+		if q.QuestionType == "essay" {
+			answer.AnswerText = selected
+			answer.IsCorrect = false // Menunggu penilaian manual jika ada
+		} else {
+			answer.SelectedChoice = selected
+			answer.IsCorrect = answered && selected == q.CorrectChoice
+			if answer.IsCorrect {
+				correctCount++
+			}
+		}
+
 		if err := tx.Create(&answer).Error; err != nil {
 			tx.Rollback()
 			utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan jawaban")
@@ -207,7 +259,20 @@ func SubmitExam(c *gin.Context) {
 		}
 	}
 
-	totalScore := (float64(correctCount) / float64(len(questions))) * 100
+	totalQuestions := len(questions)
+	if room.QuestionLimit > 0 {
+		totalQuestions = room.QuestionLimit
+		if submittedCount > totalQuestions {
+			tx.Rollback()
+			utils.Fail(c, http.StatusBadRequest, "Jumlah jawaban melebihi batas soal yang diizinkan")
+			return
+		}
+	}
+
+	totalScore := 0.0
+	if totalQuestions > 0 {
+		totalScore = (float64(correctCount) / float64(totalQuestions)) * 100
+	}
 	isPassed := totalScore >= float64(room.PassingScore)
 	now := time.Now()
 
@@ -222,6 +287,46 @@ func SubmitExam(c *gin.Context) {
 		return
 	}
 
+	// Create certificate if passed
+	if isPassed {
+		roomIDUint, _ := strconv.ParseUint(roomID, 10, 64)
+		certCode := fmt.Sprintf("CERT-%d-%d-%d", uid, roomIDUint, time.Now().Unix())
+		cert := models.Certificate{
+			UserID:          uid,
+			RoomID:          roomIDUint,
+			Score:           totalScore,
+			CertificateCode: certCode,
+		}
+		// If they already have a certificate for this room, we can either overwrite or ignore.
+		// For now, we just create a new one (or rely on unique constraints if we had them per user/room).
+		// We'll delete old certificates for the same room to avoid duplicates
+		tx.Where("user_id = ? AND room_id = ?", uid, roomIDUint).Delete(&models.Certificate{})
+		if err := tx.Create(&cert).Error; err != nil {
+			tx.Rollback()
+			utils.Fail(c, http.StatusInternalServerError, "Gagal menerbitkan sertifikat")
+			return
+		}
+	}
+
+	// Auto OFF session jika semua peserta dalam sesi ini sudah selesai
+	var sessionModules []models.SessionModule
+	if err := tx.Where("room_id = ?", roomID).Find(&sessionModules).Error; err == nil {
+		for _, mod := range sessionModules {
+			var countBelum int64
+			tx.Model(&models.RoomParticipant{}).
+				Joins("JOIN session_modules ON session_modules.room_id = room_participants.room_id").
+				Where("session_modules.session_id = ? AND room_participants.status != ?", mod.SessionID, "selesai").
+				Count(&countBelum)
+
+			if countBelum == 0 {
+				tx.Model(&models.TrainingSession{}).Where("id = ?", mod.SessionID).Updates(map[string]interface{}{
+					"is_active":   false,
+					"is_finished": true,
+				})
+			}
+		}
+	}
+
 	tx.Commit()
 
 	utils.Success(c, http.StatusOK, gin.H{
@@ -231,6 +336,72 @@ func SubmitExam(c *gin.Context) {
 		"correct_count":  correctCount,
 		"total_question": len(questions),
 		"passing_score":  room.PassingScore,
+	})
+}
+
+// SaveProgress - Menyimpan jawaban sementara secara autosave
+func SaveProgress(c *gin.Context) {
+	roomID := c.Param("id")
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	var input struct {
+		Answers map[string]string `json:"answers"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Data jawaban tidak valid: "+err.Error())
+		return
+	}
+
+	var participant models.RoomParticipant
+	if err := config.DB.Where("room_id = ? AND user_id = ?", roomID, uid).First(&participant).Error; err != nil {
+		utils.Fail(c, http.StatusForbidden, "Anda tidak terdaftar di materi ini")
+		return
+	}
+
+	var questions []models.QuestionBank
+	config.DB.Table("question_bank").
+		Select("question_bank.*").
+		Joins("join room_questions on room_questions.question_id = question_bank.id").
+		Where("room_questions.room_id = ?", roomID).
+		Find(&questions)
+
+	if len(questions) == 0 {
+		utils.Success(c, http.StatusOK, gin.H{"message": "Tidak ada soal untuk disimpan"})
+		return
+	}
+
+	tx := config.DB.Begin()
+	// Hapus jawaban sementara yang lama (upsert logic)
+	tx.Where("participant_id = ?", participant.ID).Delete(&models.ParticipantAnswer{})
+
+	for _, q := range questions {
+		qIDStr := fmt.Sprintf("%d", q.ID)
+		selected, answered := input.Answers[qIDStr]
+
+		if answered && selected != "" && selected != "-" {
+			answer := models.ParticipantAnswer{
+				ParticipantID:  participant.ID,
+				QuestionID:     q.ID,
+			}
+			if q.QuestionType == "essay" {
+				answer.AnswerText = selected
+				answer.IsCorrect = false
+			} else {
+				answer.SelectedChoice = selected
+				answer.IsCorrect = selected == q.CorrectChoice
+			}
+			if err := tx.Create(&answer).Error; err != nil {
+				tx.Rollback()
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan jawaban sementara")
+				return
+			}
+		}
+	}
+	tx.Commit()
+
+	utils.Success(c, http.StatusOK, gin.H{
+		"message": "Progress berhasil disimpan",
 	})
 }
 
@@ -248,4 +419,18 @@ func ResetUserTraining(c *gin.Context) {
 	tx.Commit()
 
 	utils.Success(c, http.StatusOK, gin.H{"message": "Daftar pelatihan Anda berhasil di-reset!"})
+}
+
+// GetCertificates - Mengambil daftar sertifikat milik user
+func GetCertificates(c *gin.Context) {
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	var certificates []models.Certificate
+	if err := config.DB.Preload("Room").Where("user_id = ?", uid).Find(&certificates).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal memuat daftar sertifikat")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, certificates)
 }

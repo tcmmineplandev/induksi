@@ -18,6 +18,7 @@ func main() {
 
 	config.ConnectDB()
 	config.RunMigrations()
+	config.InitOAuth()
 
 	r := gin.Default()
 
@@ -25,8 +26,8 @@ func main() {
 	corsConfig := cors.DefaultConfig()
 	corsConfig.AllowAllOrigins = true
 	corsConfig.AllowMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
-	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization"}
-	corsConfig.AllowCredentials = true
+	corsConfig.AllowHeaders = []string{"Origin", "Content-Length", "Content-Type", "Authorization", "Accept"}
+	// corsConfig.AllowCredentials = true
 
 	r.Use(cors.New(corsConfig))
 	// -------------------------------------

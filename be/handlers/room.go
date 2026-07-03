@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fe/config"
 	"fe/models"
 	"fe/utils"
@@ -60,20 +61,25 @@ func GetAllRooms(c *gin.Context) {
 func SaveRoomContent(c *gin.Context) {
 	roomID := c.Param("id")
 
-	// Struktur baru menerima urutan "slides" campuran
 	var input struct {
+		Settings struct {
+			QuestionLimit int `json:"question_limit"`
+		} `json:"settings"`
 		Slides []struct {
 			Type string   `json:"type"` // "video" atau "question"
 			URL  string   `json:"url"`  // dipakai jika type = video
 			Data struct { // dipakai jika type = question
-				QuestionText  string `json:"question_text"`
-				ChoiceA       string `json:"choice_a"`
-				ChoiceB       string `json:"choice_b"`
-				ChoiceC       string `json:"choice_c"`
-				ChoiceD       string `json:"choice_d"`
-				ChoiceE       string `json:"choice_e"`
-				CorrectChoice string `json:"correct_choice"`
-				ImageURL      string `json:"image_url"`
+				QuestionText   string `json:"question_text"`
+				QuestionType   string `json:"question_type"`
+				ChoiceA        string `json:"choice_a"`
+				ChoiceB        string `json:"choice_b"`
+				ChoiceC        string `json:"choice_c"`
+				ChoiceD        string `json:"choice_d"`
+				ChoiceE        string `json:"choice_e"`
+				CorrectChoice  any    `json:"correct_choice"`
+				ExpectedAnswer string `json:"expected_answer"`
+				ImageURL       string `json:"image_url"`
+				TimeLimit      int    `json:"time_limit"`
 			} `json:"data"`
 		} `json:"slides"`
 	}
@@ -89,6 +95,12 @@ func SaveRoomContent(c *gin.Context) {
 	var room models.Room
 	if err := config.DB.First(&room, roomID).Error; err != nil {
 		utils.Fail(c, http.StatusNotFound, "Materi tidak ditemukan")
+		return
+	}
+
+	room.QuestionLimit = input.Settings.QuestionLimit
+	if err := config.DB.Save(&room).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mengupdate pengaturan materi")
 		return
 	}
 
@@ -116,16 +128,38 @@ func SaveRoomContent(c *gin.Context) {
 			if slide.Data.QuestionText == "" {
 				continue
 			}
+			
+			// Default to multiple_choice if not provided
+			qType := slide.Data.QuestionType
+			if qType == "" {
+				qType = "multiple_choice"
+			}
+
+			// Convert array of correct choices to string JSON array
+			correctChoiceStr := ""
+			if slide.Data.CorrectChoice != nil {
+				switch v := slide.Data.CorrectChoice.(type) {
+				case string:
+					correctChoiceStr = v
+				case []interface{}:
+					bytes, _ := json.Marshal(v)
+					correctChoiceStr = string(bytes)
+				}
+			}
+
 			q := models.QuestionBank{
-				QuestionText:  slide.Data.QuestionText,
-				ChoiceA:       slide.Data.ChoiceA,
-				ChoiceB:       slide.Data.ChoiceB,
-				ChoiceC:       slide.Data.ChoiceC,
-				ChoiceD:       slide.Data.ChoiceD,
-				ChoiceE:       slide.Data.ChoiceE,
-				CorrectChoice: slide.Data.CorrectChoice,
-				ImageURL:      slide.Data.ImageURL,
-				CreatedBy:     &uid,
+				QuestionText:   slide.Data.QuestionText,
+				QuestionType:   qType,
+				ChoiceA:        slide.Data.ChoiceA,
+				ChoiceB:        slide.Data.ChoiceB,
+				ChoiceC:        slide.Data.ChoiceC,
+				ChoiceD:        slide.Data.ChoiceD,
+				ChoiceE:        slide.Data.ChoiceE,
+				CorrectChoice:  correctChoiceStr,
+				ExpectedAnswer: slide.Data.ExpectedAnswer,
+				ImageURL:       slide.Data.ImageURL,
+				TimeLimit:      slide.Data.TimeLimit,
+				CreatedBy:      &uid,
 			}
 			if err := tx.Create(&q).Error; err != nil {
 				tx.Rollback()
@@ -216,6 +250,48 @@ func UploadImage(c *gin.Context) {
 		utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan file")
 		return
 	}
-	serverURL := fmt.Sprintf("http://%s/uploads/%s", c.Request.Host, filename)
+	baseURL := os.Getenv("BACKEND_URL")
+	if baseURL == "" {
+		baseURL = fmt.Sprintf("http://%s", c.Request.Host)
+	}
+	serverURL := fmt.Sprintf("%s/uploads/%s", baseURL, filename)
 	utils.Success(c, http.StatusOK, gin.H{"image_url": serverURL})
+}
+
+// DeleteRooms - Menghapus beberapa modul materi beserta relasinya
+func DeleteRooms(c *gin.Context) {
+	var input struct {
+		RoomIDs []uint64 `json:"room_ids" binding:"required,min=1"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Pilih setidaknya satu modul untuk dihapus")
+		return
+	}
+
+	tx := config.DB.Begin()
+	defer func() {
+		if r := recover(); r != nil {
+			tx.Rollback()
+		}
+	}()
+
+	// Delete related child rows manually (kalau belum diatur ON DELETE CASCADE di DB)
+	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.RoomQuestion{})
+	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.RoomSegment{})
+	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.RoomParticipant{})
+	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.SessionModule{})
+
+	// Delete rooms
+	if err := tx.Where("id IN ?", input.RoomIDs).Delete(&models.Room{}).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus modul materi")
+		return
+	}
+
+	if err := tx.Commit().Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal commit penghapusan")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Modul berhasil dihapus"})
 }

@@ -11,7 +11,7 @@ type AuthState = {
 function loadFromStorage(): AuthState {
 	if (!browser) return { token: null, user: null };
 	try {
-		const raw = localStorage.getItem(STORAGE_KEY);
+		const raw = localStorage.getItem(STORAGE_KEY) || sessionStorage.getItem(STORAGE_KEY);
 		if (!raw) return { token: null, user: null };
 		return JSON.parse(raw) as AuthState;
 	} catch {
@@ -24,9 +24,16 @@ function createAuthStore() {
 	let token = $state<string | null>(initial.token);
 	let user = $state<AuthUser | null>(initial.user);
 
-	function persist() {
+	function persist(remember: boolean) {
 		if (!browser) return;
-		localStorage.setItem(STORAGE_KEY, JSON.stringify({ token, user }));
+		const data = JSON.stringify({ token, user });
+		if (remember) {
+			localStorage.setItem(STORAGE_KEY, data);
+			sessionStorage.removeItem(STORAGE_KEY);
+		} else {
+			sessionStorage.setItem(STORAGE_KEY, data);
+			localStorage.removeItem(STORAGE_KEY);
+		}
 	}
 
 	return {
@@ -42,15 +49,18 @@ function createAuthStore() {
 		get isAdmin() {
 			return user?.role === 'admin';
 		},
-		setAuth(newToken: string, newUser: AuthUser) {
+		setAuth(newToken: string, newUser: AuthUser, remember: boolean = true) {
 			token = newToken;
 			user = newUser;
-			persist();
+			persist(remember);
 		},
 		logout() {
 			token = null;
 			user = null;
-			if (browser) localStorage.removeItem(STORAGE_KEY);
+			if (browser) {
+				localStorage.removeItem(STORAGE_KEY);
+				sessionStorage.removeItem(STORAGE_KEY);
+			}
 		}
 	};
 }

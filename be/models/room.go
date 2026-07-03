@@ -18,6 +18,7 @@ type Room struct {
 	Type         string     `json:"type" gorm:"size:20;not null"` // "induksi" | "refreshment"
 	Status       string     `json:"status" gorm:"size:20;not null;default:draft"`
 	PassingScore int        `json:"passing_score" gorm:"not null;default:70"`
+	QuestionLimit int       `json:"question_limit" gorm:"not null;default:0"`
 	CreatedBy    *uint64    `json:"created_by,omitempty"`
 	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`

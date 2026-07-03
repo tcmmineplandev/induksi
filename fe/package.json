@@ -24,6 +24,7 @@
 		"vite": "^8.0.16"
 	},
 	"dependencies": {
-		"@material-tailwind/html": "^3.0.0-beta.7"
+		"@material-tailwind/html": "^3.0.0-beta.7",
+		"driver.js": "^1.6.0"
 	}
 }

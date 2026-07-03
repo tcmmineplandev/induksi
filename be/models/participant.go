@@ -29,8 +29,9 @@ type ParticipantAnswer struct {
 	ParticipantID  uint64    `json:"participant_id" gorm:"not null"`
 	QuestionID     uint64    `json:"question_id" gorm:"not null"`
 	SegmentID      *uint64   `json:"segment_id,omitempty"`
-	SelectedChoice string    `json:"selected_choice" gorm:"size:1;not null"`
-	IsCorrect      bool      `json:"is_correct" gorm:"not null"`
+	SelectedChoice string    `json:"selected_choice" gorm:"size:20"` // Bisa kosong kalau essay
+	AnswerText     string    `json:"answer_text" gorm:"type:text"`   // Teks jawaban untuk soal essay
+	IsCorrect      bool      `json:"is_correct"`
 	AnsweredAt     time.Time `json:"answered_at" gorm:"autoCreateTime"`
 }
 

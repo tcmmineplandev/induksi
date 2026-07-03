@@ -1,7 +1,8 @@
 // Tambahkan file ini di src/lib/api/materi.ts
 import { authStore } from '$lib/stores/auth.svelte';
+import { PUBLIC_API_URL } from '$env/static/public';
 
-const API_BASE = 'http://172.26.200.91:8090/api/admin';
+const API_BASE = PUBLIC_API_URL + '/admin';
 
 export async function createTrainingSession(title: string, roomIds: number[]) {
     const res = await fetch(`${API_BASE}/sessions`, {
