@@ -3,6 +3,7 @@ package routes
 import (
 	"fe/handlers"
 	"fe/middleware"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -14,6 +15,7 @@ func SetupRoutes(r *gin.Engine) {
 	api := r.Group("/api")
 
 	auth := api.Group("/auth")
+	auth.Use(middleware.RateLimit(10, time.Minute)) // Maks 10 percobaan/menit per IP
 	{
 		auth.POST("/register", handlers.Register)
 		auth.POST("/login", handlers.Login)
@@ -47,8 +49,6 @@ func SetupRoutes(r *gin.Engine) {
 		authed.POST("/participant/rooms/:id/save-progress", handlers.SaveProgress)
 		authed.POST("/participant/rooms/:id/submit", handlers.SubmitExam)
 
-		// Rute Reset Pelatihan
-		authed.POST("/participant/rooms/reset", handlers.ResetUserTraining)
 		authed.GET("/participant/certificates", handlers.GetCertificates)
 	}
 
@@ -87,5 +87,8 @@ func SetupRoutes(r *gin.Engine) {
 		adminRoutes.GET("/history/sessions", handlers.GetHistorySessions)
 		adminRoutes.GET("/history/sessions/:id/participants", handlers.GetHistoryParticipantsBySession)
 		adminRoutes.GET("/certificates", handlers.GetAllCertificates)
+
+		// Admin Reset (hanya admin yang boleh reset training peserta)
+		adminRoutes.POST("/participant/:user_id/reset", handlers.AdminResetUserTraining)
 	}
 }

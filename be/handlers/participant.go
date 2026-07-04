@@ -34,6 +34,11 @@ func JoinSession(c *gin.Context) {
 		return
 	}
 
+	if !session.IsActive || session.IsFinished {
+		utils.Fail(c, http.StatusForbidden, "Sesi pelatihan ini sudah tidak aktif atau telah selesai.")
+		return
+	}
+
 	var modules []models.SessionModule
 	if err := config.DB.Where("session_id = ?", session.ID).Find(&modules).Error; err != nil || len(modules) == 0 {
 		utils.Fail(c, http.StatusInternalServerError, "Sesi ini tidak memiliki materi aktif")
@@ -192,6 +197,12 @@ func SubmitExam(c *gin.Context) {
 	var participant models.RoomParticipant
 	if err := config.DB.Where("room_id = ? AND user_id = ?", roomID, uid).First(&participant).Error; err != nil {
 		utils.Fail(c, http.StatusForbidden, "Anda tidak terdaftar di materi ini")
+		return
+	}
+
+	// Point 6: Cegah submit ulang jika ujian sudah selesai
+	if participant.Status == models.ParticipantStatusSelesai {
+		utils.Fail(c, http.StatusConflict, "Ujian sudah pernah diselesaikan. Tidak bisa submit ulang.")
 		return
 	}
 
@@ -405,20 +416,32 @@ func SaveProgress(c *gin.Context) {
 	})
 }
 
-// ResetUserTraining - Menghapus riwayat untuk keperluan testing
+// ResetUserTraining - DEPRECATED: Tidak lagi dapat diakses oleh user biasa.
+// Gunakan AdminResetUserTraining via endpoint admin.
 func ResetUserTraining(c *gin.Context) {
-	userIDContext, _ := c.Get("user_id")
-	uid := userIDContext.(uint64)
+	utils.Fail(c, http.StatusForbidden, "Endpoint ini sudah tidak aktif. Hubungi admin untuk reset data pelatihan.")
+}
+
+// AdminResetUserTraining - Hanya admin yang boleh mereset data pelatihan peserta tertentu
+func AdminResetUserTraining(c *gin.Context) {
+	userIDStr := c.Param("user_id")
+	targetUID, err := strconv.ParseUint(userIDStr, 10, 64)
+	if err != nil {
+		utils.Fail(c, http.StatusBadRequest, "user_id tidak valid")
+		return
+	}
 
 	tx := config.DB.Begin()
-	if err := tx.Where("user_id = ?", uid).Delete(&models.RoomParticipant{}).Error; err != nil {
+	if err := tx.Where("user_id = ?", targetUID).Delete(&models.RoomParticipant{}).Error; err != nil {
 		tx.Rollback()
 		utils.Fail(c, http.StatusInternalServerError, "Gagal mereset pelatihan")
 		return
 	}
+	// Hapus juga sertifikat agar konsisten
+	tx.Where("user_id = ?", targetUID).Delete(&models.Certificate{})
 	tx.Commit()
 
-	utils.Success(c, http.StatusOK, gin.H{"message": "Daftar pelatihan Anda berhasil di-reset!"})
+	utils.Success(c, http.StatusOK, gin.H{"message": fmt.Sprintf("Riwayat pelatihan user %d berhasil di-reset oleh admin.", targetUID)})
 }
 
 // GetCertificates - Mengambil daftar sertifikat milik user

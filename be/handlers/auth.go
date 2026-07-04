@@ -6,7 +6,6 @@ import (
 	"fe/config"
 	"fe/models"
 	"fe/utils"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -117,11 +116,6 @@ func Login(c *gin.Context) {
 
 		go utils.SendEmailOTP(user.Email, otpCode) // Kirim via background goroutine
 
-		// --- BANTUAN TESTING LOKAL ---
-		fmt.Printf("\n=========================================\n")
-		fmt.Printf("👉 KODE OTP UNTUK %s : %s\n", user.Email, otpCode)
-		fmt.Printf("=========================================\n\n")
-
 		utils.Success(c, http.StatusOK, gin.H{
 			"requires_otp": true,
 			"message":      "Akun baru belum terverifikasi. Kode OTP telah dikirim ke email Anda.",
@@ -140,7 +134,16 @@ func Login(c *gin.Context) {
 	utils.Success(c, http.StatusOK, gin.H{
 		"message": "Login berhasil",
 		"token":   token,
-		"user":    user,
+		"user": gin.H{
+			"id":                  user.ID,
+			"name":                user.Name,
+			"email":               user.Email,
+			"role":                user.Role,
+			"is_profile_complete": user.IsProfileComplete,
+			"photo_url":           user.PhotoURL,
+			"alias_name":          user.AliasName,
+			"company_name":        user.CompanyName,
+		},
 	})
 }
 
