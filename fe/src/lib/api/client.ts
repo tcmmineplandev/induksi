@@ -66,9 +66,11 @@ export interface TrainingSession {
 	created_at: string;
 }
 
-export async function getHistorySessions(): Promise<TrainingSession[]> {
+export async function getHistorySessions(page = 1, limit = 10, search = ''): Promise<any> {
 	const token = getToken();
-	return await apiRequest<TrainingSession[]>('/admin/history/sessions', { token });
+	let url = `/admin/history/sessions?page=${page}&limit=${limit}`;
+	if (search) url += `&search=${encodeURIComponent(search)}`;
+	return await apiRequest<any>(url, { token });
 }
 
 export async function getHistoryParticipantsBySession(sessionId: number): Promise<any[]> {
@@ -77,7 +79,19 @@ export async function getHistoryParticipantsBySession(sessionId: number): Promis
 }
 
 // === CERTIFICATES API ===
-export async function getAllCertificates(): Promise<any[]> {
+export async function getAllCertificates(page = 1, limit = 10, search = '', roomType = ''): Promise<any> {
 	const token = getToken();
-	return await apiRequest<any[]>('/admin/certificates', { token });
+	let url = `/admin/certificates?page=${page}&limit=${limit}`;
+	if (search) url += `&search=${encodeURIComponent(search)}`;
+	if (roomType) url += `&room_type=${encodeURIComponent(roomType)}`;
+	return await apiRequest<any>(url, { token });
+}
+
+// === AUDIT LOGS API ===
+export async function getAuditLogs(page = 1, limit = 15, search = '', action = ''): Promise<any> {
+	const token = getToken();
+	let url = `/admin/audit-logs?page=${page}&limit=${limit}`;
+	if (search) url += `&search=${encodeURIComponent(search)}`;
+	if (action) url += `&action=${encodeURIComponent(action)}`;
+	return await apiRequest<any>(url, { token });
 }

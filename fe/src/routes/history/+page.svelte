@@ -5,6 +5,8 @@
     import { fade, slide } from 'svelte/transition';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { authStore } from '$lib/stores/auth.svelte';
+    import { PUBLIC_API_URL } from '$env/static/public';
 
     let sessions = $state<TrainingSession[]>([]);
     let selectedSession = $state<TrainingSession | null>(null);
@@ -17,14 +19,27 @@
     let currentPage = $state(1);
     let rowsPerPage = $state(10);
 
+    // Pagination & search variables for left sessions list
+    let sessionPage = $state(1);
+    let sessionTotal = $state(0);
+    let sessionLimit = $state(10);
+    let sessionSearch = $state("");
+
     // Reset pagination when search or filter changes
     $effect(() => {
         searchQuery;
         filterType;
         rowsPerPage;
-        // only reset if we are not already on page 1 to prevent infinite loops in some edge cases
         if (currentPage !== 1) {
             currentPage = 1;
+        }
+    });
+
+    // Reset session page when search query changes
+    $effect(() => {
+        sessionSearch;
+        if (sessionPage !== 1) {
+            sessionPage = 1;
         }
     });
 
@@ -50,14 +65,23 @@
         filteredParticipants.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage)
     );
 
-    onMount(async () => {
+    async function loadSessions() {
+        loadingSessions = true;
         try {
-            sessions = await getHistorySessions();
+            const res = await getHistorySessions(sessionPage, sessionLimit, sessionSearch);
+            sessions = res.sessions || [];
+            sessionTotal = res.total || 0;
         } catch (error) {
             console.error("Failed to load sessions:", error);
         } finally {
             loadingSessions = false;
         }
+    }
+
+    $effect(() => {
+        sessionPage;
+        sessionSearch;
+        loadSessions();
     });
 
     $effect(() => {
@@ -110,37 +134,26 @@
         }
     }
 
-    function exportToCSV() {
-        if (participants.length === 0) return;
-
-        const headers = ["Nama Karyawan", "Alias", "Perusahaan", "Departemen", "Divisi", "Jabatan", "Jenis Materi", "Waktu Join", "Status", "Total Skor", "Lulus/Gagal"];
-        const rows = participants.map(p => [
-            p.name,
-            p.alias_name || '',
-            p.company_name || '',
-            p.department || '',
-            p.division || '',
-            p.job_position || '',
-            p.room_type || '',
-            new Date(p.joined_at).toLocaleString(),
-            p.status,
-            p.total_score !== null ? p.total_score : '',
-            p.total_score !== null ? (p.is_passed ? 'LULUS' : 'GAGAL') : ''
-        ]);
-
-        const csvContent = [
-            headers.join(","),
-            ...rows.map(e => e.map(field => `"${String(field).replace(/"/g, '""')}"`).join(","))
-        ].join("\n");
-
-        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.setAttribute("href", url);
-        link.setAttribute("download", `History_Peserta_${selectedSession?.code}_${new Date().toISOString().split('T')[0]}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+    async function exportToCSV() {
+        if (!selectedSession) return;
+        try {
+            const res = await fetch(`${PUBLIC_API_URL}/admin/history/sessions/${selectedSession.id}/export`, {
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            if (!res.ok) throw new Error("Gagal mengunduh file laporan.");
+            
+            const blob = await res.blob();
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.setAttribute("download", `History_Peserta_${selectedSession.code}_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        } catch (error) {
+            console.error("Gagal mengekspor CSV:", error);
+            alert("Gagal mengunduh file laporan.");
+        }
     }
 </script>
 
@@ -160,8 +173,9 @@
     <div class="col-span-1" id="tour-history-list">
         <div class="card bg-base-100 shadow-md border border-base-200 h-[600px] flex flex-col">
             <div class="card-body p-0 flex flex-col h-full">
-                <div class="p-4 border-b border-base-200">
+                <div class="p-4 border-b border-base-200 flex flex-col gap-2">
                     <h3 class="font-bold text-lg">Daftar Kunci Room</h3>
+                    <input type="text" placeholder="Cari kode/judul..." class="input input-bordered input-sm w-full" bind:value={sessionSearch} />
                 </div>
                 <div class="overflow-y-auto flex-grow p-2">
                     {#if loadingSessions}
@@ -185,6 +199,11 @@
                             {/each}
                         </div>
                     {/if}
+                </div>
+                <div class="p-3 border-t border-base-200 flex justify-between items-center text-xs bg-base-50 rounded-b-xl shrink-0">
+                    <button class="btn btn-xs btn-outline" disabled={sessionPage <= 1} onclick={() => sessionPage--}>Prev</button>
+                    <span class="font-medium text-base-content/70">Hal {sessionPage} dari {Math.ceil(sessionTotal / sessionLimit) || 1}</span>
+                    <button class="btn btn-xs btn-outline" disabled={sessionPage >= Math.ceil(sessionTotal / sessionLimit)} onclick={() => sessionPage++}>Next</button>
                 </div>
             </div>
         </div>

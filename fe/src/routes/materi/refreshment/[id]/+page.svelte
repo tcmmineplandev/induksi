@@ -27,6 +27,12 @@
     let isUploadingVideo = $state(false);
     let isDragging = $state(false);
 
+    $effect(() => {
+        if (slides[activeSlide] && slides[activeSlide].type === 'video' && duration > 0) {
+            slides[activeSlide].duration = Math.round(duration);
+        }
+    });
+
     onMount(() => {
         if (!authStore.isLoggedIn || authStore.user?.role !== 'admin') {
             goto('/login');
@@ -45,7 +51,7 @@
                 let loadedSlides: any[] = [];
                 if (json.data.segments) {
                     json.data.segments.forEach((s: any) => {
-                        loadedSlides[s.order_index] = { type: 'video', url: s.video_url };
+                        loadedSlides[s.order_index] = { type: 'video', url: s.video_url, duration: s.duration || 0 };
                     });
                 }
                 if (json.data.questions) {

@@ -131,6 +131,9 @@ func Login(c *gin.Context) {
 		return
 	}
 
+	// Audit logging
+	utils.LogAudit(c, user.ID, "USER_LOGIN", "Login berhasil ke sistem")
+
 	utils.Success(c, http.StatusOK, gin.H{
 		"message": "Login berhasil",
 		"token":   token,
@@ -366,4 +369,93 @@ func OutlookCallback(c *gin.Context) {
 	// Redirect to frontend page with token
 	redirectUrl := os.Getenv("FRONTEND_URL") + "/auth/callback?token=" + url.QueryEscape(appToken)
 	c.Redirect(http.StatusFound, redirectUrl)
+}
+
+// ForgotPasswordInput struct untuk request forgot password
+type ForgotPasswordInput struct {
+	Email string `json:"email" binding:"required,email"`
+}
+
+// ForgotPassword menghasilkan OTP dan mengirimkannya ke email
+func ForgotPassword(c *gin.Context) {
+	var input ForgotPasswordInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Email tidak valid")
+		return
+	}
+
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+
+	var user models.User
+	if err := config.DB.Where("email = ?", email).First(&user).Error; err != nil {
+		utils.Success(c, http.StatusOK, gin.H{"message": "Kode OTP pemulihan password telah dikirim ke email Anda"})
+		return
+	}
+
+	otpCode := utils.GenerateOTPCode()
+	expiry := time.Now().Add(5 * time.Minute)
+
+	user.OTPCode = &otpCode
+	user.OTPExpiry = &expiry
+
+	if err := config.DB.Save(&user).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat kode OTP")
+		return
+	}
+
+	_ = utils.SendEmailOTP(email, otpCode)
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Kode OTP pemulihan password telah dikirim ke email Anda"})
+}
+
+// ResetPasswordInput struct untuk request reset password
+type ResetPasswordInput struct {
+	Email       string `json:"email" binding:"required,email"`
+	Code        string `json:"code" binding:"required"`
+	NewPassword string `json:"new_password" binding:"required,min=6"`
+}
+
+// ResetPassword memverifikasi OTP dan memperbarui password
+func ResetPassword(c *gin.Context) {
+	var input ResetPasswordInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Data tidak valid: "+err.Error())
+		return
+	}
+
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+
+	var user models.User
+	if err := config.DB.Where("email = ?", email).First(&user).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "User tidak ditemukan")
+		return
+	}
+
+	if user.OTPCode == nil || *user.OTPCode != input.Code {
+		utils.Fail(c, http.StatusUnauthorized, "Kode OTP salah")
+		return
+	}
+
+	if user.OTPExpiry != nil && time.Now().After(*user.OTPExpiry) {
+		utils.Fail(c, http.StatusUnauthorized, "Kode OTP sudah kedaluwarsa")
+		return
+	}
+
+	hashedPassword, err := utils.HashPassword(input.NewPassword)
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal memproses password")
+		return
+	}
+
+	user.PasswordHash = hashedPassword
+	user.OTPCode = nil
+	user.OTPExpiry = nil
+	user.IsVerified = true
+
+	if err := config.DB.Save(&user).Error; err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal memperbarui password")
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Password berhasil diperbarui. Silakan login kembali."})
 }

@@ -66,9 +66,10 @@ func SaveRoomContent(c *gin.Context) {
 			QuestionLimit int `json:"question_limit"`
 		} `json:"settings"`
 		Slides []struct {
-			Type string   `json:"type"` // "video" atau "question"
-			URL  string   `json:"url"`  // dipakai jika type = video
-			Data struct { // dipakai jika type = question
+			Type     string   `json:"type"` // "video" atau "question"
+			URL      string   `json:"url"`  // dipakai jika type = video
+			Duration int      `json:"duration"` // durasi video dalam detik
+			Data     struct { // dipakai jika type = question
 				QuestionText   string `json:"question_text"`
 				QuestionType   string `json:"question_type"`
 				ChoiceA        string `json:"choice_a"`
@@ -117,6 +118,7 @@ func SaveRoomContent(c *gin.Context) {
 				RoomID:     room.ID,
 				Title:      "Video Segmen",
 				VideoURL:   slide.URL,
+				Duration:   slide.Duration,
 				OrderIndex: i, // Kunci Urutan
 			}
 			if err := tx.Create(&seg).Error; err != nil {

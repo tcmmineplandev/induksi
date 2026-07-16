@@ -43,7 +43,30 @@
     <title>Daftar — Training App</title>
 </svelte:head>
 
-<div class="hero bg-base-200 min-h-screen">
+<div class="min-h-screen bg-base-200 flex flex-col selection:bg-primary selection:text-primary-content overflow-x-hidden" style="font-family: 'Outfit', sans-serif;">
+    <!-- ==================== NAVBAR ==================== -->
+    <header class="w-full py-6 px-6 md:px-12 max-w-7xl mx-auto flex items-center justify-between z-10">
+        <!-- Logo -->
+        <a href="/" class="text-2xl font-extrabold tracking-tight hover:opacity-90 transition-opacity">
+            sib<span class="text-primary">.</span>
+        </a>
+
+        <!-- Links (Desktop) -->
+        <nav class="hidden md:flex items-center gap-8 text-sm font-semibold text-base-content/75">
+            <a href="/#features" class="hover:text-primary transition-colors">Fitur Utama</a>
+            <a href="/#mockup" class="hover:text-primary transition-colors">Lihat Dasbor</a>
+            <a href="/#faq" class="hover:text-primary transition-colors">FAQ</a>
+        </nav>
+
+        <!-- Right CTA -->
+        <div>
+            <a href="/" class="btn btn-ghost text-primary hover:bg-primary/10 rounded-full px-6 font-bold transition-all">
+                Kembali ke Beranda
+            </a>
+        </div>
+    </header>
+
+    <div class="hero flex-grow relative overflow-hidden flex items-center justify-center pb-12">
     <div class="hero-content flex-col lg:flex-row w-full max-w-5xl relative" style="z-index: auto;">
         
         <div class="text-center md:mr-8 flex flex-col items-center w-full">
@@ -127,6 +150,7 @@
         </div>
 
     </div>
+</div>
 </div>
 
 <!-- Modal Terms of Service -->

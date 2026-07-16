@@ -52,6 +52,7 @@ func RunMigrations() {
 		&models.TrainingSession{},
 		&models.SessionModule{},
 		&models.Certificate{},
+		&models.AuditLog{},
 	)
 	if err != nil {
 		log.Fatalf("Gagal migrasi database: %v", err)

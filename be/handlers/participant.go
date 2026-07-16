@@ -206,6 +206,22 @@ func SubmitExam(c *gin.Context) {
 		return
 	}
 
+	// Point 1: Backend Enforcement untuk Anti-Skip Video Logic
+	var segments []models.RoomSegment
+	if err := config.DB.Where("room_id = ?", roomID).Find(&segments).Error; err == nil {
+		totalVideoDuration := 0
+		for _, seg := range segments {
+			totalVideoDuration += seg.Duration
+		}
+		if totalVideoDuration > 0 {
+			elapsedSeconds := time.Since(participant.JoinedAt).Seconds()
+			if elapsedSeconds < float64(totalVideoDuration-5) {
+				utils.Fail(c, http.StatusForbidden, fmt.Sprintf("Anda belum menyelesaikan seluruh materi video. Silakan tonton video secara lengkap (Dibutuhkan minimal %d detik, baru berjalan %d detik).", totalVideoDuration, int(elapsedSeconds)))
+				return
+			}
+		}
+	}
+
 	var room models.Room
 	if err := config.DB.First(&room, roomID).Error; err != nil {
 		utils.Fail(c, http.StatusNotFound, "Materi tidak ditemukan")
@@ -416,10 +432,35 @@ func SaveProgress(c *gin.Context) {
 	})
 }
 
-// ResetUserTraining - DEPRECATED: Tidak lagi dapat diakses oleh user biasa.
-// Gunakan AdminResetUserTraining via endpoint admin.
+// ResetUserTraining - User bisa mereset materi yang belum/gagal diselesaikan.
+// AMAN: Sertifikat melindungi materi yang sudah LULUS dari pengulangan.
+// Hanya menghapus data keikutsertaan untuk room yang TIDAK memiliki sertifikat (gagal/belum selesai).
 func ResetUserTraining(c *gin.Context) {
-	utils.Fail(c, http.StatusForbidden, "Endpoint ini sudah tidak aktif. Hubungi admin untuk reset data pelatihan.")
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	// Ambil semua room_id yang sudah punya sertifikat (LULUS) → jangan dihapus
+	var certifiedRoomIDs []uint64
+	config.DB.Model(&models.Certificate{}).
+		Where("user_id = ?", uid).
+		Pluck("room_id", &certifiedRoomIDs)
+
+	tx := config.DB.Begin()
+
+	query := tx.Where("user_id = ?", uid)
+	if len(certifiedRoomIDs) > 0 {
+		// Hapus hanya room yang TIDAK ada sertifikatnya (gagal/belum selesai)
+		query = query.Where("room_id NOT IN ?", certifiedRoomIDs)
+	}
+
+	if err := query.Delete(&models.RoomParticipant{}).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mereset pelatihan")
+		return
+	}
+	tx.Commit()
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Materi yang belum selesai berhasil di-reset. Materi yang sudah lulus tetap dipertahankan."})
 }
 
 // AdminResetUserTraining - Hanya admin yang boleh mereset data pelatihan peserta tertentu
@@ -440,6 +481,12 @@ func AdminResetUserTraining(c *gin.Context) {
 	// Hapus juga sertifikat agar konsisten
 	tx.Where("user_id = ?", targetUID).Delete(&models.Certificate{})
 	tx.Commit()
+
+	// Audit logging
+	adminUIDContext, _ := c.Get("user_id")
+	if adminUID, ok := adminUIDContext.(uint64); ok {
+		utils.LogAudit(c, adminUID, "RESET_USER_TRAINING", fmt.Sprintf("Mereset riwayat pelatihan user_id: %d", targetUID))
+	}
 
 	utils.Success(c, http.StatusOK, gin.H{"message": fmt.Sprintf("Riwayat pelatihan user %d berhasil di-reset oleh admin.", targetUID)})
 }

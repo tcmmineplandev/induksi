@@ -8,23 +8,40 @@
     let certificates = $state<any[]>([]);
     let loading = $state(true);
     let searchQuery = $state('');
+    let roomType = $state('all');
+    let page = $state(1);
+    let limit = $state(10);
+    let total = $state(0);
 
-    onMount(async () => {
+    let totalPages = $derived(Math.ceil(total / limit) || 1);
+
+    async function loadCertificates() {
+        loading = true;
         try {
-            certificates = await getAllCertificates();
+            const res = await getAllCertificates(page, limit, searchQuery, roomType);
+            certificates = res.certificates || [];
+            total = res.total || 0;
         } catch (error) {
             console.error("Failed to load certificates:", error);
         } finally {
             loading = false;
         }
+    }
+
+    $effect(() => {
+        page;
+        searchQuery;
+        roomType;
+        loadCertificates();
     });
 
-    let filteredCertificates = $derived(certificates.filter(cert => {
-        const q = searchQuery.toLowerCase();
-        return cert.user_name.toLowerCase().includes(q) || 
-               cert.certificate_code.toLowerCase().includes(q) ||
-               cert.company_name.toLowerCase().includes(q);
-    }));
+    $effect(() => {
+        searchQuery;
+        roomType;
+        if (page !== 1) {
+            page = 1;
+        }
+    });
 
     $effect(() => {
         let driverObj: any;
@@ -72,9 +89,16 @@
         <p class="text-base-content/70 mt-1 max-w-lg">Lihat dan verifikasi seluruh sertifikat kelulusan yang telah diterbitkan sistem.</p>
     </div>
     
-    <div class="w-full md:w-auto relative" id="tour-cert-search">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-3 text-base-content/50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-        <input type="text" placeholder="Cari nama / no seri / PT..." bind:value={searchQuery} class="input input-bordered w-full md:w-80 pl-10" />
+    <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto items-center" id="tour-cert-search">
+        <select class="select select-bordered select-sm w-full sm:w-auto" bind:value={roomType}>
+            <option value="all">Semua Tipe</option>
+            <option value="induksi">Induksi</option>
+            <option value="refreshment">Refreshment</option>
+        </select>
+        <div class="relative w-full sm:w-80">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-3 text-base-content/50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+            <input type="text" placeholder="Cari nama / no seri / PT..." bind:value={searchQuery} class="input input-bordered input-sm w-full pl-10" />
+        </div>
     </div>
 </div>
 
@@ -105,7 +129,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {#each filteredCertificates as cert}
+                        {#each certificates as cert}
                             <tr class="hover">
                                 <td>
                                     <div class="font-mono text-xs font-bold tracking-wider">{cert.certificate_code}</div>
@@ -136,9 +160,14 @@
                         {/each}
                     </tbody>
                 </table>
-                {#if filteredCertificates.length === 0}
-                    <div class="text-center p-8 text-base-content/60">Tidak ada sertifikat yang cocok dengan pencarian "{searchQuery}".</div>
-                {/if}
+            </div>
+            <div class="p-4 border-t border-base-200 flex justify-between items-center text-sm bg-base-50 rounded-b-xl">
+                <span class="text-base-content/70">Total: {total} sertifikat</span>
+                <div class="join">
+                    <button class="btn btn-sm btn-outline join-item" disabled={page <= 1} onclick={() => page--}>Prev</button>
+                    <button class="btn btn-sm btn-active join-item">Hal {page} / {totalPages}</button>
+                    <button class="btn btn-sm btn-outline join-item" disabled={page >= totalPages} onclick={() => page++}>Next</button>
+                </div>
             </div>
         {/if}
     </div>

@@ -1,6 +1,6 @@
 <script lang="ts">
     import { goto } from '$app/navigation';
-    import { onMount } from 'svelte';
+    import { onMount, onDestroy } from 'svelte';
     import { authStore } from '$lib/stores/auth.svelte';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
@@ -12,8 +12,9 @@
     // State for Sessions (Rooms) fetched from backend
     let activeSessions = $state<any[]>([]);
     let selectedSessions = $state<number[]>([]); // To store selected session real_ids for deletion
+    let intervalId: any;
 
-    onMount(async () => {
+    async function loadSessions() {
         try {
             const res = await fetch(`${API_URL}/sessions`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
@@ -44,6 +45,15 @@
         } catch (error) {
             console.error("Gagal mengambil data monitoring:", error);
         }
+    }
+
+    onMount(() => {
+        loadSessions();
+        intervalId = setInterval(loadSessions, 5000);
+    });
+
+    onDestroy(() => {
+        clearInterval(intervalId);
     });
 
     $effect(() => {
@@ -251,7 +261,7 @@
                 </div>
 
                 <div class="card-actions flex-nowrap justify-between items-center mt-5">
-                    <button onclick={() => document.getElementById(`modal_code_${session.id}`)?.showModal()} class="btn btn-outline btn-sm">Detail Code</button>
+                    <button onclick={() => (document.getElementById(`modal_code_${session.id}`) as HTMLDialogElement)?.showModal()} class="btn btn-outline btn-sm">Detail Code</button>
                     <button onclick={() => goto(`/monitoring/${session.id}`)} class="btn btn-primary btn-sm">Pantau Sesi</button>
                 </div>
             </div>

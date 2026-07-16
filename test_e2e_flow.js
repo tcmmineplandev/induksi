@@ -45,7 +45,7 @@ async function runTest() {
         console.log(`✅ Profil berhasil dilengkapi. Perusahaan: ${profileRes.company_name}\n`);
 
         console.log("[ADMIN] 3. Login sebagai Admin...");
-        const adminRes = await fetchAPI('/auth/login', 'POST', { email: "admin@test.com", password: "admin123" });
+        const adminRes = await fetchAPI('/auth/login', 'POST', { email: "admin@test.com", password: "password123" });
         adminToken = adminRes.token;
         console.log(`✅ Berhasil login Admin.\n`);
 
@@ -109,6 +109,19 @@ async function runTest() {
         console.log("\n🎉 SELURUH ALUR E2E (END-TO-END) BERJALAN DENGAN SUKSES! 🎉");
     } catch (err) {
         console.error("\n❌ GAGAL PADA TAHAP:", err.message);
+    } finally {
+        console.log("\n🧹 MEMBERSIHKAN DATA UJI COBA...");
+        try {
+            const cleanupRes = await fetch(`${API_URL}/testing/cleanup`, { method: 'POST' });
+            const cleanupData = await cleanupRes.json();
+            if (cleanupRes.ok && cleanupData.success) {
+                console.log("✅ Database berhasil dibersihkan otomatis!");
+            } else {
+                console.log("⚠️ Gagal membersihkan database:", cleanupData.error);
+            }
+        } catch (e) {
+            console.log("⚠️ Gagal menghubungi endpoint pembersihan:", e.message);
+        }
     }
 }
 

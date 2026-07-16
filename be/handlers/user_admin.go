@@ -6,18 +6,27 @@ import (
 	"fe/utils"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
 // GetAllUsers mengembalikan semua user untuk admin (tanpa password hash)
 func GetAllUsers(c *gin.Context) {
+	cacheKey := "all_users"
 	var users []models.User
+	
+	if utils.GetCache(cacheKey, &users) {
+		utils.Success(c, http.StatusOK, users)
+		return
+	}
+
 	if err := config.DB.Select("id", "name", "email", "role", "is_profile_complete", "is_verified", "created_at").Order("created_at desc").Find(&users).Error; err != nil {
 		utils.Fail(c, http.StatusInternalServerError, "Gagal mengambil data user")
 		return
 	}
 
+	utils.SetCache(cacheKey, users, 5*time.Minute)
 	utils.Success(c, http.StatusOK, users)
 }
 
@@ -54,6 +63,8 @@ func ChangeUserRole(c *gin.Context) {
 		return
 	}
 
+	utils.InvalidateCache("all_users")
+
 	utils.Success(c, http.StatusOK, gin.H{
 		"message": "Role user berhasil diubah",
 		"user":    user,
@@ -81,6 +92,8 @@ func DeleteUser(c *gin.Context) {
 		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus user")
 		return
 	}
+
+	utils.InvalidateCache("all_users")
 
 	utils.Success(c, http.StatusOK, gin.H{
 		"message": "User berhasil dihapus",

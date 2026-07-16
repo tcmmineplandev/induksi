@@ -47,6 +47,7 @@ type RoomSegment struct {
 	RoomID     uint64 `json:"room_id" gorm:"not null"`
 	Title      string `json:"title" gorm:"size:150;not null"`
 	VideoURL   string `json:"video_url" gorm:"not null"`
+	Duration   int    `json:"duration" gorm:"not null;default:0"`
 	OrderIndex int    `json:"order_index" gorm:"not null"`
 }
 

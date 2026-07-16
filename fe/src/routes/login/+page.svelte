@@ -16,6 +16,7 @@
     let showPassword = $state(false);
     let resetPassword = $state('');
     let confirmResetPassword = $state('');
+    let resetOtp = $state('');
 
     async function handleSubmit(e: SubmitEvent) {
         e.preventDefault();
@@ -58,7 +59,7 @@
         }
     }
 
-    function handleForgotEmail(e: SubmitEvent) {
+    async function handleForgotEmail(e: SubmitEvent) {
         e.preventDefault();
         if (!email) {
             errorMessage = 'Masukkan email Anda.';
@@ -66,35 +67,70 @@
         }
         isLoading = true;
         errorMessage = '';
-        setTimeout(() => {
+        try {
+            const res = await fetch(`${PUBLIC_API_URL}/auth/forgot-password`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email })
+            });
+            const json = await res.json();
+            if (json.success) {
+                step = 'forgot_sent';
+            } else {
+                errorMessage = json.error || 'Gagal memproses permintaan.';
+            }
+        } catch (err) {
+            errorMessage = 'Terjadi kesalahan koneksi.';
+        } finally {
             isLoading = false;
-            step = 'forgot_sent';
-        }, 800);
+        }
     }
 
     function handleSimulateEmailClick() {
         step = 'forgot_reset';
+        resetOtp = '';
         resetPassword = '';
         confirmResetPassword = '';
     }
 
-    function handleResetPassword(e: SubmitEvent) {
+    async function handleResetPassword(e: SubmitEvent) {
         e.preventDefault();
+        if (!resetOtp) {
+            errorMessage = 'Kode OTP harus diisi.';
+            return;
+        }
         if (resetPassword !== confirmResetPassword) {
             errorMessage = 'Konfirmasi password tidak cocok.';
             return;
         }
-        if (resetPassword.length < 8) {
-            errorMessage = 'Password minimal 8 karakter.';
+        if (resetPassword.length < 6) {
+            errorMessage = 'Password minimal 6 karakter.';
             return;
         }
         isLoading = true;
         errorMessage = '';
-        setTimeout(() => {
+        try {
+            const res = await fetch(`${PUBLIC_API_URL}/auth/reset-password`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email, code: resetOtp, new_password: resetPassword })
+            });
+            const json = await res.json();
+            if (json.success) {
+                alert('Password berhasil diperbarui. Silakan login dengan password baru.');
+                step = 'login';
+                password = '';
+                resetOtp = '';
+                resetPassword = '';
+                confirmResetPassword = '';
+            } else {
+                errorMessage = json.error || 'Gagal mengubah password.';
+            }
+        } catch (err) {
+            errorMessage = 'Terjadi kesalahan koneksi.';
+        } finally {
             isLoading = false;
-            step = 'login';
-            alert('Password berhasil diubah. Silakan login dengan password baru.');
-        }, 800);
+        }
     }
 </script>
 
@@ -102,7 +138,30 @@
     <title>Masuk — Training App</title>
 </svelte:head>
 
-<div class="hero bg-base-200 min-h-screen relative overflow-hidden">
+<div class="min-h-screen bg-base-200 flex flex-col selection:bg-primary selection:text-primary-content overflow-x-hidden" style="font-family: 'Outfit', sans-serif;">
+    <!-- ==================== NAVBAR ==================== -->
+    <header class="w-full py-6 px-6 md:px-12 max-w-7xl mx-auto flex items-center justify-between z-10">
+        <!-- Logo -->
+        <a href="/" class="text-2xl font-extrabold tracking-tight hover:opacity-90 transition-opacity">
+            sib<span class="text-primary">.</span>
+        </a>
+
+        <!-- Links (Desktop) -->
+        <nav class="hidden md:flex items-center gap-8 text-sm font-semibold text-base-content/75">
+            <a href="/#features" class="hover:text-primary transition-colors">Fitur Utama</a>
+            <a href="/#mockup" class="hover:text-primary transition-colors">Lihat Dasbor</a>
+            <a href="/#faq" class="hover:text-primary transition-colors">FAQ</a>
+        </nav>
+
+        <!-- Right CTA -->
+        <div>
+            <a href="/" class="btn btn-ghost text-primary hover:bg-primary/10 rounded-full px-6 font-bold transition-all">
+                Kembali ke Beranda
+            </a>
+        </div>
+    </header>
+
+    <div class="hero flex-grow relative overflow-hidden flex items-center justify-center pb-12">
 
     <div class="hero-content flex-col lg:flex-row-reverse w-full max-w-5xl relative" style="z-index: auto;">
         
@@ -231,9 +290,8 @@
                         <h2 class="text-xl font-bold mb-2">Periksa Email Anda</h2>
                         <p class="text-sm text-base-content/70 mb-6">Kami telah mengirimkan tautan untuk mengubah kata sandi ke <strong>{email}</strong>.</p>
                         
-                        <div class="divider text-xs text-base-content/40">SIMULASI UNTUK PENGUJIAN</div>
-                        <button type="button" onclick={handleSimulateEmailClick} class="btn btn-outline btn-primary w-full text-sm">
-                            [Simulasi: Buka Link dari Email]
+                        <button type="button" onclick={handleSimulateEmailClick} class="btn btn-primary w-full text-sm">
+                            Lanjut ke Atur Ulang Password
                         </button>
                     </div>
 
@@ -248,6 +306,12 @@
                                     {errorMessage}
                                 </div>
                             {/if}
+
+                            <label class="label text-sm font-medium pb-1">Kode OTP</label>
+                            <label class="input input-bordered flex items-center gap-2 w-full bg-base-100 mb-2">
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor" class="h-4 w-4 opacity-60"><path d="M8 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 8a6 6 0 1 1 12 0A6 6 0 0 1 2 8Z" /></svg>
+                                <input type="text" bind:value={resetOtp} class="grow" placeholder="6 digit OTP" required />
+                            </label>
 
                             <label class="label text-sm font-medium pb-1">Kata Sandi Baru</label>
                             <label class="input input-bordered flex items-center gap-2 w-full bg-base-100 mb-2">
@@ -316,4 +380,5 @@
         </div>
 
     </div>
+</div>
 </div>

@@ -3,6 +3,8 @@ package routes
 import (
 	"fe/handlers"
 	"fe/middleware"
+	"net/http"
+	"os"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -14,17 +16,33 @@ func SetupRoutes(r *gin.Engine) {
 
 	api := r.Group("/api")
 
+	api.POST("/testing/cleanup", handlers.TestingCleanup)
+
 	auth := api.Group("/auth")
 	auth.Use(middleware.RateLimit(10, time.Minute)) // Maks 10 percobaan/menit per IP
 	{
 		auth.POST("/register", handlers.Register)
 		auth.POST("/login", handlers.Login)
 		auth.POST("/verify-otp", handlers.VerifyOTP)
+		auth.POST("/forgot-password", handlers.ForgotPassword)
+		auth.POST("/reset-password", handlers.ResetPassword)
 		auth.GET("/google/login", handlers.GoogleLogin)
 		auth.GET("/google/callback", handlers.GoogleCallback)
 		auth.GET("/outlook/login", handlers.OutlookLogin)
 		auth.GET("/outlook/callback", handlers.OutlookCallback)
 	}
+
+	// Public certificate verify endpoint (No Auth)
+	api.GET("/public/certificates/:code", handlers.GetCertificateByCode)
+	// Redirect old layout links to frontend verify route
+	api.GET("/participant/certificates/:code", func(c *gin.Context) {
+		code := c.Param("code")
+		frontendURL := os.Getenv("FRONTEND_URL")
+		if frontendURL == "" {
+			frontendURL = "http://localhost:5173"
+		}
+		c.Redirect(http.StatusFound, frontendURL+"/sertifikat/verify/"+code)
+	})
 
 	// Rute yang butuh login
 	protected := api.Group("")
@@ -49,6 +67,8 @@ func SetupRoutes(r *gin.Engine) {
 		authed.POST("/participant/rooms/:id/save-progress", handlers.SaveProgress)
 		authed.POST("/participant/rooms/:id/submit", handlers.SubmitExam)
 
+		// Rute Reset Pelatihan (User bisa reset sendiri - aman karena sertifikat melindungi materi yang sudah lulus)
+		authed.POST("/participant/rooms/reset", handlers.ResetUserTraining)
 		authed.GET("/participant/certificates", handlers.GetCertificates)
 	}
 
@@ -86,9 +106,13 @@ func SetupRoutes(r *gin.Engine) {
 		// History & Certificate Routes
 		adminRoutes.GET("/history/sessions", handlers.GetHistorySessions)
 		adminRoutes.GET("/history/sessions/:id/participants", handlers.GetHistoryParticipantsBySession)
+		adminRoutes.GET("/history/sessions/:id/export", handlers.ExportSessionCSV)
 		adminRoutes.GET("/certificates", handlers.GetAllCertificates)
 
 		// Admin Reset (hanya admin yang boleh reset training peserta)
 		adminRoutes.POST("/participant/:user_id/reset", handlers.AdminResetUserTraining)
+
+		// Audit Logs Route
+		adminRoutes.GET("/audit-logs", handlers.GetAuditLogs)
 	}
 }

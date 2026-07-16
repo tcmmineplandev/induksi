@@ -17,6 +17,7 @@ func main() {
 	}
 
 	config.ConnectDB()
+	config.ConnectRedis()
 	config.RunMigrations()
 	config.InitOAuth()
 

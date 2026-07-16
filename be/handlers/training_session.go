@@ -6,6 +6,7 @@ import (
 	"fe/utils"
 	"math"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -24,6 +25,14 @@ type SessionResponse struct {
 
 // GetAllTrainingSessions - Mengambil semua sesi kelas yang aktif
 func GetAllTrainingSessions(c *gin.Context) {
+	cacheKey := "training_sessions"
+	var results []SessionResponse
+	
+	if utils.GetCache(cacheKey, &results) {
+		utils.Success(c, http.StatusOK, results)
+		return
+	}
+
 	var sessions []models.TrainingSession
 	// Mengurutkan dari yang terbaru
 	if err := config.DB.Order("created_at desc").Find(&sessions).Error; err != nil {
@@ -31,7 +40,7 @@ func GetAllTrainingSessions(c *gin.Context) {
 		return
 	}
 
-	var results []SessionResponse
+	// var results []SessionResponse (dideklarasikan di atas)
 	for _, s := range sessions {
 		var users []models.User
 		
@@ -105,6 +114,7 @@ func GetAllTrainingSessions(c *gin.Context) {
 		})
 	}
 
+	utils.SetCache(cacheKey, results, 5*time.Minute)
 	utils.Success(c, http.StatusOK, results)
 }
 
@@ -163,6 +173,9 @@ func CreateTrainingSession(c *gin.Context) {
 
 	tx.Commit()
 
+	utils.InvalidateCache("training_sessions")
+	utils.InvalidateCache("history_sessions") // Karena berhubungan
+
 	utils.Success(c, http.StatusCreated, gin.H{
 		"message": "Key Room berhasil dibuat!",
 		"code":    newCode,
@@ -201,6 +214,8 @@ func DeleteTrainingSessions(c *gin.Context) {
 	}
 
 	tx.Commit()
+	utils.InvalidateCache("training_sessions")
+	utils.InvalidateCache("history_sessions")
 	utils.Success(c, http.StatusOK, gin.H{"message": "Sesi berhasil dihapus!"})
 }
 
@@ -232,6 +247,9 @@ func ToggleSessionStatus(c *gin.Context) {
 		utils.Fail(c, http.StatusInternalServerError, "Gagal mengubah status sesi")
 		return
 	}
+
+	utils.InvalidateCache("training_sessions")
+	utils.InvalidateCache("history_sessions")
 
 	utils.Success(c, http.StatusOK, gin.H{
 		"message":   "Status sesi berhasil diperbarui",
