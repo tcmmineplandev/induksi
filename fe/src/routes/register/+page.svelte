@@ -135,7 +135,7 @@
                                 </div>
                                 <div class="text-slate-600 text-sm select-none">
                                     <span class="font-medium text-base-content block">Syarat & Ketentuan</span>
-                                    <button type="button" onclick={() => document.getElementById('tos_modal').showModal()} class="text-xs block text-[#4D3685] hover:underline cursor-pointer">
+                                    <button type="button" onclick={() => (document.getElementById('tos_modal') as HTMLDialogElement)?.showModal()} class="text-xs block text-[#4D3685] hover:underline cursor-pointer">
                                         Saya mematuhi aturan pelatihan.
                                     </button>
                                 </div>

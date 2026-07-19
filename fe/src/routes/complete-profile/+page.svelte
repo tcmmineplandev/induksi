@@ -304,6 +304,7 @@
                 alias_name,
                 full_name,
                 company_name,
+                subcontractor_name: '',
                 department,
                 division,
                 job_position,

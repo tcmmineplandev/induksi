@@ -59,7 +59,7 @@
         const certElement = document.querySelector('.print-container');
         if (!certElement) return;
         
-        const clone = certElement.cloneNode(true);
+        const clone = certElement.cloneNode(true) as HTMLElement;
         clone.classList.remove('scale-[0.4]', 'sm:scale-[0.6]', 'lg:scale-[0.9]', 'origin-top', 'shadow-2xl');
         clone.style.transform = 'none';
         clone.style.boxShadow = 'none';

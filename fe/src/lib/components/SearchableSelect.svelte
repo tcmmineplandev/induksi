@@ -15,7 +15,7 @@
     let isOpen = $state(false);
     
     let filteredOptions = $derived(
-        options.filter(opt => opt.toLowerCase().includes(searchQuery.toLowerCase()))
+        options.filter((opt: string) => opt.toLowerCase().includes(searchQuery.toLowerCase()))
     );
 
     function selectOption(opt: string) {

@@ -282,7 +282,7 @@
         <!-- SIDEBAR -->
         <div class="drawer-side z-40">
             <label for="main-drawer" aria-label="close sidebar" class="drawer-overlay"></label>
-            <div class="flex flex-col min-h-full bg-base-100 border-r border-base-300 transition-all duration-300 overflow-hidden {isCompact ? 'w-20' : 'w-64'}">
+            <div class="flex flex-col min-h-full bg-base-100/70 backdrop-blur-md border-r border-base-300/80 shadow-[inset_-1px_0_0_rgba(255,255,255,0.05)] transition-all duration-300 overflow-hidden {isCompact ? 'w-20' : 'w-64'}">
                 <ul class="menu w-full grow mt-4 px-2 gap-2">
                     <li>
                         <button class="{$page.url.pathname.startsWith('/dashboard') ? 'text-primary font-bold' : 'text-base-content font-medium'}" onclick={() => goto('/dashboard')}>

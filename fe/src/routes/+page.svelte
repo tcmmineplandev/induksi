@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { authStore } from '$lib/stores/auth.svelte';
 	import { fade, scale, slide } from 'svelte/transition';
+	import { magnetic } from '$lib/actions/magnetic';
 
 	// FAQ state controls
 	let activeFaq = $state<number | null>(null);
@@ -41,7 +42,7 @@
 <svelte:head>
 	<title>SIB - Sistem Induksi & Refreshment K3L</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
-	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
 	<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
 </svelte:head>
 
@@ -88,10 +89,10 @@
 
 		<!-- Hero CTA Buttons -->
 		<div class="flex flex-col sm:flex-row items-center justify-center gap-4 mb-16">
-			<a href="/login" class="w-full sm:w-auto btn btn-primary rounded-full px-8 py-4 font-bold shadow-lg hover:scale-[1.03] transition-all">
+			<a href="/login" use:magnetic class="w-full sm:w-auto btn btn-primary rounded-full px-8 py-4 font-bold shadow-lg hover:scale-[1.03] transition-all">
 				Mulai Pelatihan Sekarang
 			</a>
-			<a href="#faq" class="w-full sm:w-auto btn btn-outline rounded-full px-8 py-4 font-bold hover:scale-[1.03] transition-all">
+			<a href="#faq" use:magnetic class="w-full sm:w-auto btn btn-outline rounded-full px-8 py-4 font-bold hover:scale-[1.03] transition-all">
 				Pelajari Selengkapnya
 			</a>
 		</div>

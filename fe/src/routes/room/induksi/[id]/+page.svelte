@@ -7,6 +7,12 @@
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { gsap } from 'gsap';
+    import { ScrollTrigger } from 'gsap/dist/ScrollTrigger';
+
+    if (typeof window !== 'undefined') {
+        gsap.registerPlugin(ScrollTrigger);
+    }
 
     const API_URL = PUBLIC_API_URL;
     const roomId = $page.params.id; 
@@ -15,8 +21,6 @@
     let totalSoal = $state<any[]>([]);
 
     let currentQuestion = $state(1); 
-    // Key sekarang adalah ID SOAL (dari database), bukan nomor urut tampilan,
-    // karena backend mencocokkan jawaban berdasarkan question_id.
     let jawabanPeserta = $state<Record<number, string>>({}); 
     let isSubmitting = $state(false);
     
@@ -42,6 +46,9 @@
 
     onDestroy(() => {
         clearInterval(timerInterval);
+        if (typeof window !== 'undefined') {
+            ScrollTrigger.getAll().forEach(t => t.kill());
+        }
     });
 
     function getMaxAllowed(question: any) {
@@ -103,6 +110,43 @@
         }
     });
 
+    // GSAP ScrollTrigger to coordinate scale-down under-stacking and active index updates
+    $effect(() => {
+        if (totalSoal.length > 0) {
+            // Kill existing ScrollTriggers first to avoid duplicates
+            ScrollTrigger.getAll().forEach(t => t.kill());
+
+            const cards = document.querySelectorAll('.exam-card');
+            cards.forEach((card, idx) => {
+                // Pinning / scaling animation
+                if (idx < cards.length - 1) {
+                    gsap.to(card, {
+                        scale: 0.92,
+                        opacity: 0.45,
+                        scrollTrigger: {
+                            trigger: cards[idx + 1],
+                            start: "top 260px",
+                            end: "top 120px",
+                            scrub: true
+                        }
+                    });
+                }
+                
+                // Track active question index on scroll
+                ScrollTrigger.create({
+                    trigger: card,
+                    start: "top 180px",
+                    end: "bottom 180px",
+                    onToggle: (self) => {
+                        if (self.isActive) {
+                            currentQuestion = idx + 1;
+                        }
+                    }
+                });
+            });
+        }
+    });
+
     onMount(() => {
         if (!authStore.isLoggedIn) {
             goto('/login');
@@ -133,8 +177,7 @@
         }
     }
 
-    function pilihJawaban(pilihan: string) {
-        const question = totalSoal[currentQuestion - 1];
+    function pilihJawaban(question: any, pilihan: string) {
         if (!question) return;
 
         let existing = jawabanPeserta[question.id] || '';
@@ -181,8 +224,34 @@
     function handleNext() {
         if (currentQuestion < totalSoal.length) {
             currentQuestion += 1;
+            const nextEl = document.getElementById(`question-${currentQuestion}`);
+            if (nextEl) {
+                const headerOffset = 140;
+                const elementPosition = nextEl.getBoundingClientRect().top;
+                const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+                window.scrollTo({
+                    top: offsetPosition,
+                    behavior: 'smooth'
+                });
+            }
         } else {
             selesaikanUjian();
+        }
+    }
+
+    function handlePrev() {
+        if (currentQuestion > 1) {
+            currentQuestion -= 1;
+            const prevEl = document.getElementById(`question-${currentQuestion}`);
+            if (prevEl) {
+                const headerOffset = 140;
+                const elementPosition = prevEl.getBoundingClientRect().top;
+                const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
+                window.scrollTo({
+                    top: offsetPosition,
+                    behavior: 'smooth'
+                });
+            }
         }
     }
 
@@ -230,7 +299,7 @@
 
 <div class="min-h-screen bg-base-200 flex flex-col pb-20 relative">
     
-    <div class="bg-base-100 shadow-sm px-4 lg:px-8 py-4 flex justify-between items-center rounded-b-xl mb-4 relative z-10">
+    <div class="bg-base-100/90 backdrop-blur-md shadow-md px-4 lg:px-8 py-4 flex justify-between items-center rounded-b-xl mb-4 sticky top-0 z-30 border-b border-base-300/50">
         <div class="flex items-center gap-3">
             <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
@@ -261,8 +330,8 @@
     <main class="flex-grow flex flex-col items-center justify-start p-4 sm:p-6 lg:p-8 mt-4 w-full max-w-5xl mx-auto gap-6 relative">
         
         {#if toastMessage}
-            <div class="w-full flex justify-center mb-[-0.5rem] relative z-20">
-                <div class="alert alert-info shadow-xl border border-info-content/20 flex gap-3 text-white animate-bounce rounded-full px-6 w-auto">
+            <div class="fixed top-24 left-0 right-0 flex justify-center z-50 pointer-events-none">
+                <div class="alert alert-info shadow-xl border border-info-content/20 flex gap-3 text-white animate-bounce rounded-full px-6 w-auto pointer-events-auto">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                     <span class="font-bold text-sm sm:text-base whitespace-nowrap">{toastMessage}</span>
                 </div>
@@ -272,71 +341,77 @@
         {#if !activeMateri || totalSoal.length === 0}
             <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
         {:else}
-
-            <div class="card w-full max-w-4xl bg-base-100 shadow-xl border border-base-300">
-                <progress class="progress progress-primary w-full h-1.5 rounded-t-2xl rounded-b-none" value={currentQuestion} max={totalSoal.length}></progress>
-                
-                <div class="card-body p-6 sm:p-10" id="tour-soal-area">
-                    
-                    {#if totalSoal[currentQuestion - 1]?.image_url}
-                        <div class="w-full flex justify-center mb-8">
-                            <img 
-                                src={totalSoal[currentQuestion - 1].image_url} 
-                                alt="Gambar Pendukung Soal" 
-                                class="max-w-full max-h-80 object-contain rounded-xl border border-base-300 shadow-sm bg-base-200" 
-                            />
-                        </div>
-                    {/if}
-
-                    <h2 class="text-xl sm:text-2xl font-bold mb-10 leading-relaxed text-center sm:text-left">
-                        {totalSoal[currentQuestion - 1]?.question_text}
-                    </h2>
-
-                    {#if totalSoal[currentQuestion - 1]?.question_type === 'essay'}
-                        <div class="w-full">
-                            <textarea 
-                                bind:value={jawabanPeserta[totalSoal[currentQuestion - 1]?.id]} 
-                                oninput={saveProgress} 
-                                class="textarea textarea-bordered w-full h-48 text-lg bg-base-200 focus:bg-base-100 transition-colors" 
-                                placeholder="Ketik jawaban Anda di sini..."
-                            ></textarea>
-                        </div>
-                    {:else}
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                            {#each ['A', 'B', 'C', 'D', 'E'] as opt}
-                                {#if totalSoal[currentQuestion - 1]?.[`choice_${opt.toLowerCase()}`]}
-                                    <button 
-                                        onclick={() => pilihJawaban(opt)} 
-                                        class="card min-h-[70px] p-4 flex flex-row items-center gap-4 transition-all border-2 cursor-pointer
-                                        {(jawabanPeserta[totalSoal[currentQuestion - 1]?.id] || '').includes(opt) 
-                                            ? 'bg-primary border-primary text-primary-content shadow-lg scale-[1.02]' 
-                                            : 'bg-base-200 border-base-300 hover:border-primary'}">
-                                        
-                                        <span class="btn btn-sm btn-circle {(jawabanPeserta[totalSoal[currentQuestion - 1]?.id] || '').includes(opt) ? 'btn-ghost text-white' : 'btn-primary'} font-black shrink-0">
-                                            {opt}
-                                        </span>
-                                        <span class="text-left font-medium leading-tight">
-                                            {totalSoal[currentQuestion - 1]?.[`choice_${opt.toLowerCase()}`]}
-                                        </span>
-                                    </button>
-                                {/if}
-                            {/each}
-                        </div>
-                    {/if}
-
-                    <div class="divider mt-10 mb-6"></div>
-
-                    <div class="flex justify-between items-center">
-                        <button class="btn btn-outline" disabled={currentQuestion === 1} onclick={() => currentQuestion -= 1}>Sebelumnya</button>
-                        <button id="tour-next-btn" class="btn btn-primary shadow-lg" disabled={!jawabanPeserta[totalSoal[currentQuestion - 1]?.id] || isSubmitting} onclick={handleNext}>
-                            {#if isSubmitting}
-                                <span class="loading loading-spinner"></span>
-                            {:else}
-                                {currentQuestion === totalSoal.length ? 'Selesai & Kumpulkan' : 'Selanjutnya'}
+            <div class="w-full max-w-4xl flex flex-col gap-[35vh] pb-[40vh]" id="tour-soal-area">
+                {#each totalSoal as question, idx}
+                    <div id="question-{idx + 1}" 
+                         class="exam-card card w-full bg-base-100 shadow-2xl border border-base-300 sticky top-[130px] z-10 transition-shadow duration-300"
+                         style="transform-origin: top center;">
+                        
+                        <progress class="progress progress-primary w-full h-1.5 rounded-t-2xl rounded-b-none" value={idx + 1} max={totalSoal.length}></progress>
+                        
+                        <div class="card-body p-6 sm:p-10">
+                            
+                            {#if question.image_url}
+                                <div class="w-full flex justify-center mb-8">
+                                    <img 
+                                        src={question.image_url} 
+                                        alt="Gambar Pendukung Soal" 
+                                        class="max-w-full max-h-80 object-contain rounded-xl border border-base-300 shadow-sm bg-base-200" 
+                                    />
+                                </div>
                             {/if}
-                        </button>
+
+                            <h2 class="text-xl sm:text-2xl font-bold mb-10 leading-relaxed text-center sm:text-left">
+                                {question.question_text}
+                            </h2>
+
+                            {#if question.question_type === 'essay'}
+                                <div class="w-full">
+                                    <textarea 
+                                        bind:value={jawabanPeserta[question.id]} 
+                                        oninput={saveProgress} 
+                                        class="textarea textarea-bordered w-full h-48 text-lg bg-base-200 focus:bg-base-100 transition-colors" 
+                                        placeholder="Ketik jawaban Anda di sini..."
+                                    ></textarea>
+                                </div>
+                            {:else}
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    {#each ['A', 'B', 'C', 'D', 'E'] as opt}
+                                        {#if question[`choice_${opt.toLowerCase()}`]}
+                                            <button 
+                                                onclick={() => pilihJawaban(question, opt)} 
+                                                class="card min-h-[70px] p-4 flex flex-row items-center gap-4 transition-all border-2 cursor-pointer
+                                                {(jawabanPeserta[question.id] || '').includes(opt) 
+                                                    ? 'bg-primary border-primary text-primary-content shadow-lg scale-[1.02]' 
+                                                    : 'bg-base-200 border-base-300 hover:border-primary'}">
+                                                
+                                                <span class="btn btn-sm btn-circle {(jawabanPeserta[question.id] || '').includes(opt) ? 'btn-ghost text-white' : 'btn-primary'} font-black shrink-0">
+                                                    {opt}
+                                                </span>
+                                                <span class="text-left font-medium leading-tight">
+                                                    {question[`choice_${opt.toLowerCase()}`]}
+                                                </span>
+                                            </button>
+                                        {/if}
+                                    {/each}
+                                </div>
+                            {/if}
+
+                            <div class="divider mt-10 mb-6"></div>
+
+                            <div class="flex justify-between items-center">
+                                <button class="btn btn-outline" disabled={idx === 0} onclick={handlePrev}>Sebelumnya</button>
+                                <button id="tour-next-btn" class="btn btn-primary shadow-lg" disabled={!jawabanPeserta[question.id] || isSubmitting} onclick={handleNext}>
+                                    {#if isSubmitting}
+                                        <span class="loading loading-spinner"></span>
+                                    {:else}
+                                        {idx + 1 === totalSoal.length ? 'Selesai & Kumpulkan' : 'Selanjutnya'}
+                                    {/if}
+                                </button>
+                            </div>
+                        </div>
                     </div>
-                </div>
+                {/each}
             </div>
         {/if}
     </main>
