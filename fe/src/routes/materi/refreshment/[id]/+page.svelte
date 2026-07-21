@@ -130,7 +130,7 @@
     function tambahSlideSoal() {
         slides = [...slides, { 
             type: 'question', 
-            data: { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '' } 
+            data: { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', time_limit: 1 } 
         }];
         activeSlide = slides.length - 1;
     }
@@ -138,7 +138,7 @@
     function tambahSlideSoalEssay() {
         slides = [...slides, { 
             type: 'question', 
-            data: { question_type: 'essay', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '' } 
+            data: { question_type: 'essay', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', time_limit: 1 } 
         }];
         activeSlide = slides.length - 1;
     }

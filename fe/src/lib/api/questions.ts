@@ -1,7 +1,7 @@
 import { authStore } from '$lib/stores/auth.svelte';
 
 // Sesuaikan dengan URL backend Anda, atau gunakan env variable jika ada
-const API_BASE = 'http://localhost:8090/api';
+const API_BASE = 'http://172.26.200.91:7500/api';
 
 async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
     const token = authStore.token;

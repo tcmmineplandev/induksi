@@ -67,20 +67,19 @@ func Register(c *gin.Context) {
 		return
 	}
 
-	token, err := utils.GenerateToken(user.ID, user.Role)
-	if err != nil {
-		utils.Fail(c, http.StatusInternalServerError, "Gagal membuat token")
-		return
-	}
+	otpCode := utils.GenerateOTPCode()
+	otpExpiry := time.Now().Add(5 * time.Minute)
+
+	user.OTPCode = &otpCode
+	user.OTPExpiry = &otpExpiry
+	config.DB.Save(&user)
+
+	go utils.SendEmailOTP(user.Email, otpCode)
 
 	utils.Success(c, http.StatusCreated, gin.H{
-		"token": token,
-		"user": gin.H{
-			"id":    user.ID,
-			"name":  user.Name,
-			"email": user.Email,
-			"role":  user.Role,
-		},
+		"requires_otp": true,
+		"message":      "Registrasi sukses. Kode OTP telah dikirim ke email Anda.",
+		"email":        user.Email,
 	})
 }
 

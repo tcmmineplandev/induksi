@@ -57,5 +57,18 @@ func RunMigrations() {
 	if err != nil {
 		log.Fatalf("Gagal migrasi database: %v", err)
 	}
+
+	// Update constraint lama agar tidak error saat hapus materi (Room)
+	DB.Exec(`
+		ALTER TABLE certificates
+		DROP CONSTRAINT IF EXISTS fk_certificates_room;
+	`)
+	DB.Exec(`
+		ALTER TABLE certificates
+		ADD CONSTRAINT fk_certificates_room
+		FOREIGN KEY (room_id) REFERENCES rooms(id)
+		ON DELETE SET NULL;
+	`)
+
 	fmt.Println("Migrasi database selesai")
 }

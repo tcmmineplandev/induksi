@@ -382,7 +382,7 @@
                         </button>
                         
                         <button id="tour-next-btn" class="btn btn-primary px-8 shadow-md" 
-                            disabled={isSubmitting || (sequence[currentSlide].type === 'video' && (duration === 0 || time < duration - 1)) || (sequence[currentSlide].type === 'question' && !jawabanPeserta[sequence[currentSlide].data.id])}
+                            disabled={isSubmitting || (sequence[currentSlide].type === 'video' && (duration === 0 || maxTimeWatched < duration - 1)) || (sequence[currentSlide].type === 'question' && !jawabanPeserta[sequence[currentSlide].data.id])}
                             onclick={handleNext}>
                             {#if isSubmitting}
                                 <span class="loading loading-spinner"></span>

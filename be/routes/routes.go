@@ -39,7 +39,7 @@ func SetupRoutes(r *gin.Engine) {
 		code := c.Param("code")
 		frontendURL := os.Getenv("FRONTEND_URL")
 		if frontendURL == "" {
-			frontendURL = "http://localhost:5173"
+			frontendURL = "http://172.26.200.91:7300"
 		}
 		c.Redirect(http.StatusFound, frontendURL+"/sertifikat/verify/"+code)
 	})

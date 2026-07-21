@@ -58,6 +58,13 @@ func GetAllCertificates(c *gin.Context) {
 
 	var results []map[string]interface{}
 	for _, cert := range certificates {
+		roomTitle := "[Materi Telah Dihapus]"
+		roomType := "-"
+		if cert.Room != nil {
+			roomTitle = cert.Room.Title
+			roomType = cert.Room.Type
+		}
+
 		results = append(results, map[string]interface{}{
 			"id":               cert.ID,
 			"certificate_code": cert.CertificateCode,
@@ -66,8 +73,8 @@ func GetAllCertificates(c *gin.Context) {
 			"company_name":     cert.User.CompanyName,
 			"department":       cert.User.Department,
 			"room_id":          cert.RoomID,
-			"room_title":       cert.Room.Title,
-			"room_type":        cert.Room.Type,
+			"room_title":       roomTitle,
+			"room_type":        roomType,
 			"issued_at":        cert.IssuedAt,
 			"score":            cert.Score,
 		})
@@ -90,6 +97,13 @@ func GetCertificateByCode(c *gin.Context) {
 		return
 	}
 
+	roomTitle := "[Materi Telah Dihapus]"
+	roomType := "-"
+	if cert.Room != nil {
+		roomTitle = cert.Room.Title
+		roomType = cert.Room.Type
+	}
+
 	result := map[string]interface{}{
 		"id":               cert.ID,
 		"certificate_code": cert.CertificateCode,
@@ -102,8 +116,8 @@ func GetCertificateByCode(c *gin.Context) {
 		"division":         cert.User.Division,
 		"job_position":     cert.User.JobPosition,
 		"room_id":          cert.RoomID,
-		"room_title":       cert.Room.Title,
-		"room_type":        cert.Room.Type,
+		"room_title":       roomTitle,
+		"room_type":        roomType,
 		"issued_at":        cert.IssuedAt,
 		"score":            cert.Score,
 	}

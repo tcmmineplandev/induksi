@@ -1,0 +1,29 @@
+version: '3.8'
+
+services:
+  induksi-redis:
+    image: redis:alpine
+    container_name: induksi-redis
+    restart: unless-stopped
+
+  induksi-be:
+    build: ./be
+    container_name: induksi-be
+    ports:
+      - "7500:7500"
+    environment:
+      - REDIS_URL=induksi-redis:6379
+    depends_on:
+      - induksi-redis
+    restart: unless-stopped
+    env_file:
+      - ./be/.env
+
+  induksi-fe:
+    build: ./fe
+    container_name: induksi-fe
+    ports:
+      - "7300:7300"
+    depends_on:
+      - induksi-be
+    restart: unless-stopped

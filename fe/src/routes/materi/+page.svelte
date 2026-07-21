@@ -106,6 +106,7 @@
             });
             const json = await res.json();
             if (json.success) {
+                showAppModal("Sukses", `Berhasil membuat materi ${jenis}!`);
                 fetchMateri();
                 (document.activeElement as HTMLElement)?.blur();
             } else { showAppModal("Error", "Gagal: " + json.error); }

@@ -7,12 +7,7 @@
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
-    import { gsap } from 'gsap';
-    import { ScrollTrigger } from 'gsap/dist/ScrollTrigger';
 
-    if (typeof window !== 'undefined') {
-        gsap.registerPlugin(ScrollTrigger);
-    }
 
     const API_URL = PUBLIC_API_URL;
     const roomId = $page.params.id; 
@@ -46,9 +41,6 @@
 
     onDestroy(() => {
         clearInterval(timerInterval);
-        if (typeof window !== 'undefined') {
-            ScrollTrigger.getAll().forEach(t => t.kill());
-        }
     });
 
     function getMaxAllowed(question: any) {
@@ -110,42 +102,7 @@
         }
     });
 
-    // GSAP ScrollTrigger to coordinate scale-down under-stacking and active index updates
-    $effect(() => {
-        if (totalSoal.length > 0) {
-            // Kill existing ScrollTriggers first to avoid duplicates
-            ScrollTrigger.getAll().forEach(t => t.kill());
 
-            const cards = document.querySelectorAll('.exam-card');
-            cards.forEach((card, idx) => {
-                // Pinning / scaling animation
-                if (idx < cards.length - 1) {
-                    gsap.to(card, {
-                        scale: 0.92,
-                        opacity: 0.45,
-                        scrollTrigger: {
-                            trigger: cards[idx + 1],
-                            start: "top 260px",
-                            end: "top 120px",
-                            scrub: true
-                        }
-                    });
-                }
-                
-                // Track active question index on scroll
-                ScrollTrigger.create({
-                    trigger: card,
-                    start: "top 180px",
-                    end: "bottom 180px",
-                    onToggle: (self) => {
-                        if (self.isActive) {
-                            currentQuestion = idx + 1;
-                        }
-                    }
-                });
-            });
-        }
-    });
 
     onMount(() => {
         if (!authStore.isLoggedIn) {
@@ -224,16 +181,7 @@
     function handleNext() {
         if (currentQuestion < totalSoal.length) {
             currentQuestion += 1;
-            const nextEl = document.getElementById(`question-${currentQuestion}`);
-            if (nextEl) {
-                const headerOffset = 140;
-                const elementPosition = nextEl.getBoundingClientRect().top;
-                const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
-                window.scrollTo({
-                    top: offsetPosition,
-                    behavior: 'smooth'
-                });
-            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         } else {
             selesaikanUjian();
         }
@@ -242,16 +190,7 @@
     function handlePrev() {
         if (currentQuestion > 1) {
             currentQuestion -= 1;
-            const prevEl = document.getElementById(`question-${currentQuestion}`);
-            if (prevEl) {
-                const headerOffset = 140;
-                const elementPosition = prevEl.getBoundingClientRect().top;
-                const offsetPosition = elementPosition + window.pageYOffset - headerOffset;
-                window.scrollTo({
-                    top: offsetPosition,
-                    behavior: 'smooth'
-                });
-            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
         }
     }
 
@@ -341,11 +280,11 @@
         {#if !activeMateri || totalSoal.length === 0}
             <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
         {:else}
-            <div class="w-full max-w-4xl flex flex-col gap-[35vh] pb-[40vh]" id="tour-soal-area">
-                {#each totalSoal as question, idx}
-                    <div id="question-{idx + 1}" 
-                         class="exam-card card w-full bg-base-100 shadow-2xl border border-base-300 sticky top-[130px] z-10 transition-shadow duration-300"
-                         style="transform-origin: top center;">
+            <div class="w-full max-w-4xl flex flex-col gap-6 pb-20" id="tour-soal-area">
+                {#if totalSoal[currentQuestion - 1]}
+                    {@const question = totalSoal[currentQuestion - 1]}
+                    {@const idx = currentQuestion - 1}
+                    <div id="question-{idx + 1}" class="exam-card card w-full bg-base-100 shadow-xl border border-base-300">
                         
                         <progress class="progress progress-primary w-full h-1.5 rounded-t-2xl rounded-b-none" value={idx + 1} max={totalSoal.length}></progress>
                         
@@ -411,7 +350,7 @@
                             </div>
                         </div>
                     </div>
-                {/each}
+                {/if}
             </div>
         {/if}
     </main>

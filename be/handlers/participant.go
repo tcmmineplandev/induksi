@@ -320,7 +320,7 @@ func SubmitExam(c *gin.Context) {
 		certCode := fmt.Sprintf("CERT-%d-%d-%d", uid, roomIDUint, time.Now().Unix())
 		cert := models.Certificate{
 			UserID:          uid,
-			RoomID:          roomIDUint,
+			RoomID:          &roomIDUint,
 			Score:           totalScore,
 			CertificateCode: certCode,
 		}

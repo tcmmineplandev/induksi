@@ -123,7 +123,7 @@ func SaveRoomContent(c *gin.Context) {
 			}
 			if err := tx.Create(&seg).Error; err != nil {
 				tx.Rollback()
-				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan segment video")
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan segment video: "+err.Error())
 				return
 			}
 		} else if slide.Type == "question" {
@@ -163,9 +163,10 @@ func SaveRoomContent(c *gin.Context) {
 				TimeLimit:      slide.Data.TimeLimit,
 				CreatedBy:      &uid,
 			}
+
 			if err := tx.Create(&q).Error; err != nil {
 				tx.Rollback()
-				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan soal")
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan soal: "+err.Error())
 				return
 			}
 
@@ -176,7 +177,7 @@ func SaveRoomContent(c *gin.Context) {
 			}
 			if err := tx.Create(&rq).Error; err != nil {
 				tx.Rollback()
-				utils.Fail(c, http.StatusInternalServerError, "Gagal menghubungkan soal")
+				utils.Fail(c, http.StatusInternalServerError, "Gagal menghubungkan soal: "+err.Error())
 				return
 			}
 		}
@@ -277,7 +278,24 @@ func DeleteRooms(c *gin.Context) {
 		}
 	}()
 
-	// Delete related child rows manually (kalau belum diatur ON DELETE CASCADE di DB)
+	// Dapatkan semua SegmentID untuk dihapus SegmentQuestion-nya
+	var segmentIDs []uint64
+	tx.Model(&models.RoomSegment{}).Where("room_id IN ?", input.RoomIDs).Pluck("id", &segmentIDs)
+	if len(segmentIDs) > 0 {
+		tx.Where("segment_id IN ?", segmentIDs).Delete(&models.SegmentQuestion{})
+	}
+
+	// Dapatkan semua ParticipantID untuk dihapus ParticipantAnswer-nya
+	var participantIDs []uint64
+	tx.Model(&models.RoomParticipant{}).Where("room_id IN ?", input.RoomIDs).Pluck("id", &participantIDs)
+	if len(participantIDs) > 0 {
+		tx.Where("participant_id IN ?", participantIDs).Delete(&models.ParticipantAnswer{})
+	}
+
+	// Hapus relasi langsung
+	// PENTING: Sertifikat tidak dihapus, hanya dilepas relasinya agar data user tetap ada!
+	tx.Model(&models.Certificate{}).Where("room_id IN ?", input.RoomIDs).Update("room_id", nil)
+	
 	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.RoomQuestion{})
 	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.RoomSegment{})
 	tx.Where("room_id IN ?", input.RoomIDs).Delete(&models.RoomParticipant{})
@@ -286,7 +304,7 @@ func DeleteRooms(c *gin.Context) {
 	// Delete rooms
 	if err := tx.Where("id IN ?", input.RoomIDs).Delete(&models.Room{}).Error; err != nil {
 		tx.Rollback()
-		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus modul materi")
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus: " + err.Error())
 		return
 	}
 

@@ -29,8 +29,13 @@
         isLoading = true;
         try {
             const result = await registerUser({ name, email, password });
-            authStore.setAuth(result.token, result.user);
-            goto('/dashboard');
+            if ('requires_otp' in result && result.requires_otp) {
+                alert('Registrasi sukses! Silakan login untuk memasukkan kode OTP dari email Anda.');
+                goto('/login');
+            } else if ('token' in result) {
+                authStore.setAuth(result.token, result.user);
+                goto('/dashboard');
+            }
         } catch (err) {
             errorMessage = err instanceof ApiError ? err.message : 'Gagal mendaftar. Coba lagi.';
         } finally {

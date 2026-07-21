@@ -17,7 +17,7 @@
     let selectedDate = $state('Pilih Tenggat Waktu');
     
     let totalSoal = $state<any[]>([
-        { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '' }
+        { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '', time_limit: 1 }
     ]); 
 
     onMount(() => {
@@ -135,13 +135,13 @@
     }
 
     function tambahSoal() {
-        totalSoal = [...totalSoal, { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '' }];
+        totalSoal = [...totalSoal, { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '', time_limit: 1 }];
         activeTab = totalSoal.length;
         (document.activeElement as HTMLElement)?.blur();
     }
 
     function tambahSoalEssay() {
-        totalSoal = [...totalSoal, { question_type: 'essay', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '' }];
+        totalSoal = [...totalSoal, { question_type: 'essay', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '', time_limit: 1 }];
         activeTab = totalSoal.length;
         (document.activeElement as HTMLElement)?.blur();
     }

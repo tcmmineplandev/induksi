@@ -25,7 +25,7 @@ export type AuthResponse = {
 };
 
 export function registerUser(input: { name: string; email: string; password: string }) {
-	return apiRequest<AuthResponse>('/auth/register', {
+	return apiRequest<AuthResponse | { requires_otp: true; message: string; email: string }>('/auth/register', {
 		method: 'POST',
 		body: input
 	});
