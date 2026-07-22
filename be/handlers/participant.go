@@ -273,7 +273,7 @@ func SubmitExam(c *gin.Context) {
 			answer.IsCorrect = false // Menunggu penilaian manual jika ada
 		} else {
 			answer.SelectedChoice = selected
-			answer.IsCorrect = answered && selected == q.CorrectChoice
+			answer.IsCorrect = answered && isAnswerCorrect(selected, q.CorrectChoice)
 			if answer.IsCorrect {
 				correctCount++
 			}
@@ -416,7 +416,7 @@ func SaveProgress(c *gin.Context) {
 				answer.IsCorrect = false
 			} else {
 				answer.SelectedChoice = selected
-				answer.IsCorrect = selected == q.CorrectChoice
+				answer.IsCorrect = isAnswerCorrect(selected, q.CorrectChoice)
 			}
 			if err := tx.Create(&answer).Error; err != nil {
 				tx.Rollback()
@@ -503,4 +503,44 @@ func GetCertificates(c *gin.Context) {
 	}
 
 	utils.Success(c, http.StatusOK, certificates)
+}
+
+// isAnswerCorrect checks if the user's selected choice matches the correct choice from DB, case-insensitively
+func isAnswerCorrect(selected, correct string) bool {
+	if strings.ToLower(strings.TrimSpace(selected)) == strings.ToLower(strings.TrimSpace(correct)) {
+		return true
+	}
+
+	var selArr []string
+	if err := json.Unmarshal([]byte(selected), &selArr); err != nil {
+		selArr = []string{selected}
+	}
+
+	var ccArr []string
+	if err := json.Unmarshal([]byte(correct), &ccArr); err != nil {
+		ccArr = strings.Split(correct, ",")
+	}
+
+	for i := range ccArr {
+		ccArr[i] = strings.ToLower(strings.TrimSpace(ccArr[i]))
+	}
+
+	if len(selArr) != len(ccArr) {
+		return false
+	}
+
+	for _, s := range selArr {
+		sLower := strings.ToLower(strings.TrimSpace(s))
+		found := false
+		for _, c := range ccArr {
+			if sLower == c {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }

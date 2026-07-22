@@ -6,9 +6,11 @@ import (
 	"fe/models"
 	"fe/utils"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -32,11 +34,12 @@ func CreateRoom(c *gin.Context) {
 	dummyCode := utils.GenerateRoomCode()
 
 	room := models.Room{
-		Title:     input.Title,
-		Type:      input.Type,
-		Status:    models.RoomStatusDraft,
-		CreatedBy: &uid,
-		Code:      dummyCode,
+		Title:        input.Title,
+		Type:         input.Type,
+		Status:       models.RoomStatusDraft,
+		PassingScore: 70, // Pastikan nilai passing score diset ke 70 agar tidak 0
+		CreatedBy:    &uid,
+		Code:         dummyCode,
 	}
 
 	if err := config.DB.Create(&room).Error; err != nil {
@@ -236,6 +239,106 @@ func UploadVideo(c *gin.Context) {
 	}
 	serverURL := fmt.Sprintf("http://%s/uploads/%s", c.Request.Host, filename)
 	utils.Success(c, http.StatusOK, gin.H{"video_url": serverURL})
+}
+
+// UploadVideoChunk - Menerima potongan video untuk file berukuran besar
+func UploadVideoChunk(c *gin.Context) {
+	fileID := c.PostForm("file_id")
+	chunkIndexStr := c.PostForm("chunk_index")
+	totalChunksStr := c.PostForm("total_chunks")
+	filename := c.PostForm("filename")
+
+	if fileID == "" || chunkIndexStr == "" || totalChunksStr == "" || filename == "" {
+		utils.Fail(c, http.StatusBadRequest, "Parameter tidak lengkap")
+		return
+	}
+
+	chunkIndex, _ := strconv.Atoi(chunkIndexStr)
+	totalChunks, _ := strconv.Atoi(totalChunksStr)
+
+	file, err := c.FormFile("video")
+	if err != nil {
+		utils.Fail(c, http.StatusBadRequest, "Gagal menerima potongan video")
+		return
+	}
+
+	if _, err := os.Stat("./uploads"); os.IsNotExist(err) {
+		os.Mkdir("./uploads", os.ModePerm)
+	}
+
+	tempFileName := fmt.Sprintf("%s.tmp", fileID)
+	tempFilePath := filepath.Join("./uploads", tempFileName)
+
+	// Buka file sementara dengan mode append (buat jika belum ada)
+	out, err := os.OpenFile(tempFilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membuka file sementara")
+		return
+	}
+	
+	src, err := file.Open()
+	if err != nil {
+		out.Close()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal membaca potongan file")
+		return
+	}
+
+	_, err = io.Copy(out, src)
+	src.Close()
+	out.Close()
+	
+	if err != nil {
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan potongan video")
+		return
+	}
+
+	// Jika ini adalah potongan terakhir, ubah menjadi mp4
+	if chunkIndex == totalChunks-1 {
+		finalFileName := fmt.Sprintf("%d-%s", time.Now().Unix(), filepath.Base(filename))
+		finalFilePath := filepath.Join("./uploads", finalFileName)
+		
+		if err := os.Rename(tempFilePath, finalFilePath); err != nil {
+			utils.Fail(c, http.StatusInternalServerError, "Gagal memproses file akhir")
+			return
+		}
+		
+		baseURL := os.Getenv("BACKEND_URL")
+		if baseURL == "" {
+			baseURL = fmt.Sprintf("http://%s", c.Request.Host)
+		}
+		serverURL := fmt.Sprintf("%s/uploads/%s", baseURL, finalFileName)
+		
+		utils.Success(c, http.StatusOK, gin.H{
+			"status": "completed",
+			"video_url": serverURL,
+		})
+		return
+	}
+
+	utils.Success(c, http.StatusOK, gin.H{
+		"status": "uploading",
+		"chunk_index": chunkIndex,
+	})
+}
+
+// CancelUploadVideo - Membatalkan proses unggah dan menghapus file temporary
+func CancelUploadVideo(c *gin.Context) {
+	var input struct {
+		FileID string `json:"file_id" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&input); err != nil {
+		utils.Fail(c, http.StatusBadRequest, "file_id wajib diisi")
+		return
+	}
+	
+	tempFileName := fmt.Sprintf("%s.tmp", input.FileID)
+	tempFilePath := filepath.Join("./uploads", tempFileName)
+	
+	if _, err := os.Stat(tempFilePath); err == nil {
+		os.Remove(tempFilePath)
+	}
+	
+	utils.Success(c, http.StatusOK, gin.H{"message": "Upload dibatalkan, file sementara dihapus."})
 }
 
 func UploadImage(c *gin.Context) {

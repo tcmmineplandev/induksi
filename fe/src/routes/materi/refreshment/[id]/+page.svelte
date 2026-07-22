@@ -26,6 +26,9 @@
 
     let isUploadingVideo = $state(false);
     let isDragging = $state(false);
+    let uploadProgress = $state(0);
+    let cancelUploadTrigger = $state(false);
+    let currentUploadFileId = $state('');
 
     $effect(() => {
         if (slides[activeSlide] && slides[activeSlide].type === 'video' && duration > 0) {
@@ -104,21 +107,65 @@
             showAppModal("Error", "Harap unggah file berformat Video (MP4)."); return;
         }
         isUploadingVideo = true;
+        uploadProgress = 0;
+        cancelUploadTrigger = false;
+        
+        // Generate unique ID based on timestamp and random
+        currentUploadFileId = Date.now().toString() + Math.floor(Math.random() * 1000).toString();
+        
+        const chunkSize = 5 * 1024 * 1024; // 5MB per potongan
+        const totalChunks = Math.ceil(file.size / chunkSize);
+        
         try {
-            const formData = new FormData();
-            formData.append('video', file);
-
-            const res = await fetch(`${API_URL}/upload-video`, {
-                method: 'POST',
-                headers: { 'Authorization': `Bearer ${authStore.token}` },
-                body: formData 
-            });
-
-            const json = await res.json();
-            if (json.success) slides[slideIndex].url = json.data.video_url;
-            else showAppModal("Error", "Gagal mengunggah video: " + json.error);
-        } catch (err) { showAppModal("Error", "Koneksi bermasalah saat mengunggah video."); } 
-        finally { isUploadingVideo = false; }
+            let finalUrl = '';
+            
+            for (let i = 0; i < totalChunks; i++) {
+                if (cancelUploadTrigger) {
+                    await fetch(`${API_URL}/upload-video/cancel`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
+                        body: JSON.stringify({ file_id: currentUploadFileId })
+                    });
+                    showAppModal("Batal", "Unggahan dibatalkan oleh pengguna.");
+                    isUploadingVideo = false;
+                    return;
+                }
+                
+                const start = i * chunkSize;
+                const end = Math.min(start + chunkSize, file.size);
+                const chunk = file.slice(start, end);
+                
+                const formData = new FormData();
+                formData.append('file_id', currentUploadFileId);
+                formData.append('chunk_index', i.toString());
+                formData.append('total_chunks', totalChunks.toString());
+                formData.append('filename', file.name);
+                formData.append('video', chunk);
+                
+                const res = await fetch(`${API_URL}/upload-video/chunk`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${authStore.token}` },
+                    body: formData 
+                });
+                
+                const json = await res.json();
+                if (!json.success) {
+                    throw new Error(json.error || "Gagal mengunggah potongan video");
+                }
+                
+                if (json.data.status === 'completed') {
+                    finalUrl = json.data.video_url;
+                }
+                
+                uploadProgress = Math.round(((i + 1) / totalChunks) * 100);
+            }
+            
+            slides[slideIndex].url = finalUrl;
+        } catch (err: any) { 
+            showAppModal("Error", err.message || "Koneksi bermasalah saat mengunggah video."); 
+        } finally { 
+            isUploadingVideo = false; 
+        }
     }
 
     function tambahSlideVideo() {
@@ -246,9 +293,17 @@
                         <h3 class="font-bold text-xl mb-4 text-center">Tayangan Video</h3>
                         
                         {#if isUploadingVideo}
-                            <div class="w-full h-80 rounded-2xl flex flex-col items-center justify-center bg-base-200 border border-base-300 gap-2">
-                                <span class="loading loading-spinner loading-lg text-primary"></span>
-                                <p class="font-bold opacity-70">Mengunggah file video...</p>
+                            <div class="w-full h-80 rounded-2xl flex flex-col items-center justify-center bg-base-200 border border-base-300 gap-2 p-6 shadow-inner">
+                                <span class="loading loading-spinner loading-lg text-primary mb-2"></span>
+                                <p class="font-bold text-lg">Mengunggah file video...</p>
+                                <div class="w-full max-w-md mt-4 flex flex-col gap-2">
+                                    <progress class="progress progress-primary w-full h-4" value={uploadProgress} max="100"></progress>
+                                    <div class="flex justify-between text-xs font-bold text-base-content/70 px-1">
+                                        <span>{uploadProgress}% Selesai</span>
+                                        <span>Jangan tutup halaman ini</span>
+                                    </div>
+                                </div>
+                                <button class="btn btn-sm btn-error mt-4" onclick={() => cancelUploadTrigger = true}>Batalkan</button>
                             </div>
                         {:else if !slides[activeSlide].url}
                             <div role="region" class="w-full h-80 border-4 border-dashed rounded-2xl flex flex-col items-center justify-center p-6 gap-3 transition-colors {isDragging ? 'border-primary bg-primary/10' : 'border-base-300 bg-base-200'}" ondragover={(e) => { e.preventDefault(); isDragging = true; }} ondragleave={() => isDragging = false} ondrop={(e) => handleDrop(e, activeSlide)}>

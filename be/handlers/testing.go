@@ -72,3 +72,24 @@ func TestingCleanup(c *gin.Context) {
 		"message": "Induksi cleanup successful",
 	})
 }
+
+// TestingGetOTP retrieves OTP for a test user during E2E tests
+func TestingGetOTP(c *gin.Context) {
+	email := c.Query("email")
+	if email == "" {
+		utils.Fail(c, http.StatusBadRequest, "Email required")
+		return
+	}
+	var user models.User
+	if err := config.DB.Where("email = ?", email).First(&user).Error; err != nil {
+		utils.Fail(c, http.StatusNotFound, "User not found")
+		return
+	}
+	if user.OTPCode == nil {
+		utils.Fail(c, http.StatusNotFound, "OTP not found")
+		return
+	}
+	utils.Success(c, http.StatusOK, gin.H{
+		"otp": *user.OTPCode,
+	})
+}

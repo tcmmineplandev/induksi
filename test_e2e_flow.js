@@ -1,4 +1,4 @@
-const API_URL = 'http://localhost:8091/api';
+const API_URL = 'http://172.26.200.91.nip.io:7500/api';
 
 async function fetchAPI(path, method = 'GET', body = null, token = null) {
     const headers = { 'Content-Type': 'application/json' };
@@ -25,10 +25,19 @@ async function runTest() {
         console.log("[USER] 1. Mendaftar Akun Baru...");
         const userCreds = { name: `testuser_${Date.now()}`, email: `testuser_${Date.now()}@test.com`, password: "password123" };
         const regRes = await fetchAPI('/auth/register', 'POST', userCreds);
-        userToken = regRes.token;
-        userId = regRes.user.id;
-        console.log(`✅ Berhasil register. Email: ${userCreds.email}, Status Profil: Incomplete\n`);
+        console.log(`✅ Registrasi awal berhasil, menunggu OTP untuk ${userCreds.email}...`);
+        
+        // Jeda sedikit untuk memberi waktu OTP tersimpan (meski di memory biasanya instan)
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        
+        const otpRes = await fetchAPI(`/testing/get-otp?email=${userCreds.email}`, 'GET');
+        const otpCode = otpRes.otp;
+        console.log(`✅ OTP didapatkan: ${otpCode}`);
 
+        const verifyRes = await fetchAPI('/auth/verify-otp', 'POST', { email: userCreds.email, code: otpCode });
+        userToken = verifyRes.token;
+        userId = verifyRes.user.id;
+        console.log(`✅ Berhasil register dan verifikasi OTP. Email: ${userCreds.email}, Status Profil: Incomplete\n`);
         console.log("[USER] 2. Melengkapi Profil...");
         const profileRes = await fetchAPI('/profile', 'PUT', {
             alias_name: "Budi",

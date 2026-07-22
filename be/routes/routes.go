@@ -17,6 +17,7 @@ func SetupRoutes(r *gin.Engine) {
 	api := r.Group("/api")
 
 	api.POST("/testing/cleanup", handlers.TestingCleanup)
+	api.GET("/testing/get-otp", handlers.TestingGetOTP)
 
 	auth := api.Group("/auth")
 	auth.Use(middleware.RateLimit(10, time.Minute)) // Maks 10 percobaan/menit per IP
@@ -95,6 +96,8 @@ func SetupRoutes(r *gin.Engine) {
 
 		// Rute Upload File
 		adminRoutes.POST("/upload-video", handlers.UploadVideo)
+		adminRoutes.POST("/upload-video/chunk", handlers.UploadVideoChunk)
+		adminRoutes.POST("/upload-video/cancel", handlers.CancelUploadVideo)
 		adminRoutes.POST("/upload-image", handlers.UploadImage)
 
 		adminRoutes.GET("/sessions", handlers.GetAllTrainingSessions)

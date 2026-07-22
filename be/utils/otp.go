@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/smtp"
 	"os"
+	"strings"
 )
 
 // GenerateOTPCode menghasilkan kode OTP 6 digit secara acak
@@ -25,15 +26,15 @@ func SendEmailOTP(to string, otp string) error {
 	smtpUser := os.Getenv("SMTP_EMAIL")
 	smtpPass := os.Getenv("SMTP_PASSWORD")
 	
-	// Jika SMTP belum di-set, kita bypass log untuk mode development (agar tidak error)
-	if smtpHost == "" || smtpPort == "" {
-		fmt.Printf(">> [DEV MODE] Email OTP untuk %s adalah: %s\n", to, otp)
+	// Jika SMTP belum di-set, atau jika email adalah email dummy/testing, kita bypass
+	if smtpHost == "" || smtpPort == "" || strings.HasSuffix(to, "@test.com") || strings.HasSuffix(to, "@example.com") || strings.Contains(to, "testuser_") {
+		fmt.Printf(">> [DEV/TEST MODE] Email OTP untuk %s adalah: %s\n", to, otp)
 		return nil
 	}
 
 	auth := smtp.PlainAuth("", smtpUser, smtpPass, smtpHost)
 	
-	subject := "Subject: Kode OTP Login Induksi & PMD\r\n"
+	subject := fmt.Sprintf("Subject: %s adalah Kode OTP Induksi Anda\r\n", otp)
 	mime := "MIME-version: 1.0;\nContent-Type: text/plain; charset=\"UTF-8\";\n\n"
 	body := fmt.Sprintf("Kode OTP Anda adalah: %s\nBerlaku selama 5 menit. Jangan bagikan kode ini kepada siapapun.", otp)
 	msg := []byte(subject + mime + body)
