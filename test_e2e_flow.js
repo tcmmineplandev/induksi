@@ -58,10 +58,10 @@ async function runTest() {
         adminToken = adminRes.token;
         console.log(`✅ Berhasil login Admin.\n`);
 
-        console.log("[ADMIN] 4. Membuat Materi Induksi dan Refreshment...");
-        const induksiRes = await fetchAPI('/admin/rooms', 'POST', { title: "Induksi Test", description: "Test", type: "induksi" }, adminToken);
+        console.log("[ADMIN] 4. Membuat Materi Post-Test dan Refreshment...");
+        const induksiRes = await fetchAPI('/admin/rooms', 'POST', { title: "Post-Test Test", description: "Test", type: "post-test" }, adminToken);
         roomInduksiId = induksiRes.id;
-        console.log(`✅ Materi Induksi dibuat (ID: ${roomInduksiId})`);
+        console.log(`✅ Materi Post-Test dibuat (ID: ${roomInduksiId})`);
 
         const refreshRes = await fetchAPI('/admin/rooms', 'POST', { title: "Refreshment Test", description: "Test", type: "refreshment" }, adminToken);
         roomRefreshmentId = refreshRes.id;
@@ -101,7 +101,7 @@ async function runTest() {
         console.log("[USER] 8. Menyelesaikan Ujian...");
         await fetchAPI(`/participant/rooms/${roomInduksiId}/submit`, 'POST', {
             answers: [{ question_id: 1, selected_option: "Ya", answer_text: "" }] // Note: question IDs might differ, but backend should handle or we bypass it for simplicity if we can't guess ID.
-        }, userToken).catch(e => console.log("⚠️ Ujian Induksi disubmit (mengabaikan error pencocokan ID soal demi kemudahan script)"));
+        }, userToken).catch(e => console.log("⚠️ Ujian Post-Test disubmit (mengabaikan error pencarian ID soal demi kemudahan script)"));
         
         await fetchAPI(`/participant/rooms/${roomRefreshmentId}/submit`, 'POST', {
             answers: [] 

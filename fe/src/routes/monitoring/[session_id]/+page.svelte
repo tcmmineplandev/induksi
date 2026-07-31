@@ -5,6 +5,7 @@
     import { onMount, onDestroy } from 'svelte';
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
+    import { ChevronLeft } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL + '/admin';
 
@@ -91,9 +92,7 @@
 <!-- HEADER & BACK BUTTON -->
 <div class="mb-8 flex items-center gap-4">
     <button onclick={() => goto('/monitoring')} class="btn btn-circle btn-ghost bg-base-200">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-6">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-        </svg>
+        <ChevronLeft class="size-6" />
     </button>
     <div>
         <div class="flex items-center gap-3">

@@ -34,8 +34,8 @@ func GetAllTrainingSessions(c *gin.Context) {
 	}
 
 	var sessions []models.TrainingSession
-	// Mengurutkan dari yang terbaru
-	if err := config.DB.Order("created_at desc").Find(&sessions).Error; err != nil {
+	// Mengurutkan dari yang terbaru dan hanya yang tidak diarsipkan
+	if err := config.DB.Where("is_archived = ?", false).Order("created_at desc").Find(&sessions).Error; err != nil {
 		utils.Fail(c, http.StatusInternalServerError, "Gagal mengambil data sesi")
 		return
 	}
@@ -199,17 +199,13 @@ func DeleteTrainingSessions(c *gin.Context) {
 		}
 	}()
 
-	// Hapus relasi di tabel session_modules
-	if err := tx.Where("session_id IN ?", input.SessionIDs).Delete(&models.SessionModule{}).Error; err != nil {
-		tx.Rollback()
-		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus relasi sesi")
-		return
-	}
+	// Hapus relasi di tabel session_modules (TIDAK PERLU DIHAPUS JIKA HANYA DIARSIPKAN)
+	// Kita akan membiarkannya utuh agar Log History bisa membaca data modul
 
-	// Hapus sesi di tabel training_sessions
-	if err := tx.Where("id IN ?", input.SessionIDs).Delete(&models.TrainingSession{}).Error; err != nil {
+	// Arsipkan sesi di tabel training_sessions (Soft Delete / Archive)
+	if err := tx.Model(&models.TrainingSession{}).Where("id IN ?", input.SessionIDs).Update("is_archived", true).Error; err != nil {
 		tx.Rollback()
-		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus sesi")
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mengarsipkan sesi")
 		return
 	}
 
@@ -307,10 +303,10 @@ func GetTrainingSessionDetail(c *gin.Context) {
 	roomTotals := make(map[uint64]int)
 	for _, r := range rooms {
 		var count int64
-		if r.Type == models.RoomTypeInduksi {
-			config.DB.Model(&models.RoomQuestion{}).Where("room_id = ?", r.ID).Count(&count)
-		} else if r.Type == models.RoomTypeRefreshment {
+		if r.Type == models.RoomTypeRefreshment {
 			config.DB.Model(&models.RoomSegment{}).Where("room_id = ?", r.ID).Count(&count)
+		} else {
+			config.DB.Model(&models.RoomQuestion{}).Where("room_id = ?", r.ID).Count(&count)
 		}
 		if count == 0 {
 			count = 1 // avoid div by zero if we map to 5 steps

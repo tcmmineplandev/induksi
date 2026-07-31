@@ -9,6 +9,7 @@ type TrainingSession struct {
 	Code      string    `json:"code" gorm:"size:10;not null;unique"` // Kunci Room yang dibagikan!
 	IsActive  bool      `json:"is_active" gorm:"default:true"`
 	IsFinished bool     `json:"is_finished" gorm:"default:false"`
+	IsArchived bool     `json:"is_archived" gorm:"default:false"`
 	CreatedBy *uint64   `json:"created_by,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

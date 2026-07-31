@@ -70,6 +70,7 @@ func SetupRoutes(r *gin.Engine) {
 
 		// Rute Reset Pelatihan (User bisa reset sendiri - aman karena sertifikat melindungi materi yang sudah lulus)
 		authed.POST("/participant/rooms/reset", handlers.ResetUserTraining)
+		authed.POST("/participant/room/:id/retake", handlers.RetakeExam)
 		authed.GET("/participant/certificates", handlers.GetCertificates)
 	}
 

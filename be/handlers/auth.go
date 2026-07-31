@@ -42,8 +42,14 @@ func Register(c *gin.Context) {
 	}
 
 	email := strings.ToLower(strings.TrimSpace(input.Email))
+	name := strings.TrimSpace(input.Name)
 
 	var existing models.User
+	if err := config.DB.Where("LOWER(name) = ?", strings.ToLower(name)).First(&existing).Error; err == nil {
+		utils.Fail(c, http.StatusConflict, "Username sudah digunakan")
+		return
+	}
+
 	if err := config.DB.Where("email = ?", email).First(&existing).Error; err == nil {
 		utils.Fail(c, http.StatusConflict, "Email sudah terdaftar")
 		return

@@ -1,11 +1,13 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { onMount, onDestroy } from 'svelte';
     import { goto } from '$app/navigation';
     import { authStore } from '$lib/stores/auth.svelte';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { PlusCircle, Trash2, BookOpen, ScanLine, Keyboard, Camera } from 'lucide-svelte';
+    import { Html5Qrcode } from 'html5-qrcode';
 
     const API_URL = PUBLIC_API_URL; 
 
@@ -15,6 +17,54 @@
     let roomCode = $state('');
     let isJoining = $state(false);
     let errorMessage = $state('');
+    let joinMode = $state<'manual' | 'scan'>('manual');
+    let isScanning = $state(false);
+    let scanError = $state('');
+    let scanner: Html5Qrcode | null = null;
+
+    function stopScanner() {
+        if (scanner) {
+            try {
+                scanner.stop().then(() => scanner!.clear()).catch(() => {});
+            } catch (err) {
+                console.error(err);
+            }
+            scanner = null;
+        }
+        isScanning = false;
+    }
+
+    async function startScan() {
+        stopScanner();
+        scanError = '';
+        let scannerEl = document.getElementById('room_barcode_scanner');
+        if (!scannerEl) {
+            await new Promise((r) => requestAnimationFrame(() => r(null)));
+            scannerEl = document.getElementById('room_barcode_scanner');
+        }
+        if (!scannerEl) return;
+        try {
+            scanner = new Html5Qrcode('room_barcode_scanner');
+            await scanner.start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: { width: 260, height: 260 } },
+                (decodedText) => {
+                    handleScannedCode(decodedText);
+                },
+                () => {}
+            );
+            isScanning = true;
+        } catch (err) {
+            scanError = 'Kamera tidak tersedia atau izin kamera ditolak. Gunakan input manual.';
+            console.error('Gagal memulai kamera:', err);
+        }
+    }
+
+    function handleScannedCode(decoded: string) {
+        roomCode = decoded.trim().toUpperCase();
+        stopScanner();
+        handleJoinRoom();
+    }
 
     // State untuk Menampung Kelas/Materi Peserta secara Real-time
     let listMateriPeserta = $state<any[]>([]);
@@ -22,8 +72,10 @@
 
     // Logika Hitung Statistik Otomatis Berdasarkan Data Nyata DB
     let totalMateri = $derived(listMateriPeserta.length);
-    let sudahDikerjakan = $derived(listMateriPeserta.filter(m => m.status === 'selesai').length);
+    let sudahDikerjakan = $derived(listMateriPeserta.filter(m => m.status === 'selesai' && m.is_passed).length);
     let belumDikerjakan = $derived(listMateriPeserta.filter(m => m.status !== 'selesai').length);
+
+    let isTourInitialized = false;
 
     async function loadData() {
         try {
@@ -36,7 +88,8 @@
             const certJson = await certRes.json();
             
             if (roomsJson.success) {
-                listMateriPeserta = roomsJson.data || [];
+                const allData: any[] = roomsJson.data || [];
+                listMateriPeserta = allData.filter(m => !m.is_hidden);
             }
             if (certJson.success) {
                 certificates = certJson.data || [];
@@ -54,11 +107,16 @@
         }
     });
 
+    onDestroy(() => {
+        stopScanner();
+    });
+
     $effect(() => {
         // Dashboard Tour Logic
-        if (authStore.user && authStore.user.is_profile_complete && listMateriPeserta.length >= 0) {
+        if (!isTourInitialized && authStore.user && authStore.user.is_profile_complete && listMateriPeserta.length >= 0) {
             const hasSeenDashboardTour = localStorage.getItem('hasSeenDashboardTour');
             if (!hasSeenDashboardTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -68,7 +126,7 @@
                         steps: [
                             {
                                 element: '#tour-tambah-materi',
-                                popover: { title: 'Tambah Materi', description: 'Klik tombol ini untuk memasukkan Kode Sesi pelatihan (Induksi / Refreshment) yang diberikan oleh instruktur.', side: 'bottom', align: 'center' }
+                                popover: { title: 'Tambah Materi', description: 'Klik tombol ini untuk memasukkan Kode Sesi pelatihan (Pre-Test / Post-Test / Refreshment) yang diberikan oleh instruktur.', side: 'bottom', align: 'center' }
                             },
                             {
                                 element: '#tour-materi-list',
@@ -95,8 +153,7 @@
         goto('/login');
     }
 
-    async function handleJoinRoom(e: SubmitEvent) {
-        e.preventDefault();
+    async function handleJoinRoom() {
         errorMessage = '';
         const cleanedCode = roomCode.trim().toUpperCase();
 
@@ -136,9 +193,30 @@
         }
     }
 
-    // FUNGSI RESET TESTING
+    // FUNGSI MENGULANG UJIAN (RETAKE)
+    async function handleRetake(roomId: string, type: string) {
+        const konfirmasi = await showAppConfirm("Ulangi Ujian", "Apakah Anda yakin ingin mengulang ujian ini? Skor dan jawaban sebelumnya akan dihapus.");
+        if (!konfirmasi) return;
+
+        try {
+            const res = await fetch(`${API_URL}/participant/room/${roomId}/retake`, {
+                method: 'POST',
+                headers: { 'Authorization': `Bearer ${authStore.token}` }
+            });
+            const json = await res.json();
+            if (json.success) {
+                goto(`/room/${type}/${roomId}`);
+            } else {
+                showAppModal("Gagal", json.error || "Gagal mengulang ujian");
+            }
+        } catch (err) {
+            showAppModal("Gagal", "Koneksi ke server bermasalah");
+        }
+    }
+
+    // FUNGSI HAPUS MATERI (HIDE)
     async function handleResetPelatihan() {
-        const konfirmasi = await showAppConfirm("Konfirmasi Reset", "Yakin ingin menghapus seluruh riwayat pelatihan Anda untuk keperluan testing?");
+        const konfirmasi = await showAppConfirm("Konfirmasi Hapus", "Yakin ingin menghapus/menyembunyikan materi yang sudah selesai (LULUS) dari dashboard Anda? (Data dan Sertifikat tetap aman)");
         if (!konfirmasi) return;
 
         try {
@@ -170,13 +248,13 @@
         <div class="flex items-center gap-2">
             <div class={!authStore.user?.is_profile_complete ? 'tooltip tooltip-bottom' : ''} data-tip="Lengkapi profil Anda terlebih dahulu">
                 <button id="tour-tambah-materi" class="btn btn-primary font-bold tracking-wide rounded-lg" disabled={!authStore.user?.is_profile_complete} onclick={() => (document.getElementById('room_modal') as HTMLDialogElement)?.showModal()}>
-                    <svg xmlns="http://www.w3.org/2000/svg" class="inline-block size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v3m0 0v3m0-3h3m-3 0H9m12 0a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    <PlusCircle class="inline-block size-5 shrink-0" />
                     Tambah Materi
                 </button>
             </div>
             <button class="btn btn-error btn-outline font-bold tracking-wide rounded-lg" onclick={handleResetPelatihan}>
-                <svg xmlns="http://www.w3.org/2000/svg" class="inline-block size-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
-                Reset Materi
+                <Trash2 class="inline-block size-5 shrink-0" />
+                Hapus Materi Selesai
             </button>
         </div>
     </div>
@@ -213,7 +291,7 @@
         
         {#if listMateriPeserta.length === 0}
             <div class="flex flex-col items-center justify-center h-48 border-2 border-dashed border-base-300/80 rounded-xl text-base-content/50 bg-base-100">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mb-3 text-base-content/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+                <BookOpen class="h-12 w-12 mb-3 text-base-content/30" />
                 <p class="font-medium text-center px-4 max-w-sm">Anda belum terdaftar di materi apa pun. Silakan klik tombol "Tambah Materi" dan masukkan kode room.</p>
             </div>
         {:else}
@@ -221,7 +299,7 @@
                 {#each listMateriPeserta as materi}
                     <div class="card bg-base-100 border border-base-300/80 rounded-xl p-6 flex flex-col justify-between transition-all duration-300 hover:border-primary/80 hover:-translate-y-0.5 shadow-none">
                         <div>
-                            <span class="badge badge-sm font-mono tracking-wider font-bold rounded uppercase {materi.Room?.type === 'induksi' ? 'badge-primary' : 'badge-secondary'}">{materi.Room?.type || '-'}</span>
+                            <span class="badge badge-sm font-mono tracking-wider font-bold rounded uppercase {materi.Room?.type === 'pre-test' ? 'badge-accent' : materi.Room?.type === 'post-test' ? 'badge-primary' : 'badge-secondary'}">{materi.Room?.type || '-'}</span>
                             <h3 class="text-xl font-bold text-base-content leading-snug mt-3">{materi.Room?.title || 'Materi Tanpa Judul'}</h3>
                         </div>
                         
@@ -231,11 +309,18 @@
                             </span>
                             
                             {#if materi.status === 'selesai'}
-                                <div class="indicator">
-                                    <div class="indicator-item badge badge-secondary badge-xs animate-bounce shadow-lg shadow-secondary/50 right-1 top-1"></div>
-                                    <button onclick={() => showAppModal("Hasil Pelatihan", `Skor Anda: ${materi.total_score.toFixed(0)}\nStatus: ${materi.is_passed ? 'LULUS ✅' : 'TIDAK LULUS ❌'}`)} class="btn btn-sm btn-outline font-bold tracking-wide rounded-md">
-                                        Lihat Nilai
-                                    </button>
+                                <div class="flex items-center gap-2">
+                                    {#if !materi.is_passed && materi.Room?.type !== 'pre-test'}
+                                        <button onclick={() => handleRetake(materi.room_id, materi.Room?.type)} class="btn btn-sm btn-error text-white font-bold tracking-wide rounded-md">
+                                            Ulangi Ujian ➔
+                                        </button>
+                                    {/if}
+                                    <div class="indicator">
+                                        <div class="indicator-item badge badge-secondary badge-xs animate-bounce shadow-lg shadow-secondary/50 right-1 top-1"></div>
+                                        <button onclick={() => showAppModal("Hasil Pelatihan", `Skor Anda: ${materi.total_score.toFixed(0)}\nStatus: ${materi.is_passed ? 'LULUS ✅' : 'TIDAK LULUS ❌'}`)} class="btn btn-sm btn-outline font-bold tracking-wide rounded-md">
+                                            Lihat Nilai
+                                        </button>
+                                    </div>
                                 </div>
                             {:else}
                                 <button onclick={() => goto(`/room/${materi.Room?.type}/${materi.room_id}`)} class="btn btn-sm btn-primary font-bold tracking-wide rounded-md">
@@ -249,23 +334,51 @@
         {/if}
     </div>
 
-<dialog id="room_modal" class="modal modal-bottom sm:modal-middle">
+<dialog id="room_modal" class="modal modal-bottom sm:modal-middle" onclose={() => stopScanner()}>
     <div class="modal-box relative border border-base-300 rounded-xl shadow-2xl">
-        <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost absolute right-4 top-4">✕</button></form>
+        <form method="dialog"><button class="btn btn-sm btn-circle btn-ghost absolute right-4 top-4" onclick={() => stopScanner()}>✕</button></form>
         <h3 class="font-bold text-xl mb-1 text-base-content">Tambahkan Materi</h3>
-        <p class="text-sm text-base-content/70 mb-6">Masukkan 6 digit kode sesi untuk terdaftar ke ujian K3L.</p>
+        <p class="text-sm text-base-content/70 mb-6">Scan QR code atau masukkan kode sesi untuk terdaftar ke ujian K3L.</p>
 
-        <form onsubmit={handleJoinRoom} class="flex flex-col gap-4">
-            {#if errorMessage}
-                <div role="alert" class="alert alert-error alert-soft p-3 text-sm rounded-md font-medium">
-                    <span>{errorMessage}</span>
-                </div>
-            {/if}
-            <input type="text" bind:value={roomCode} placeholder="(Kode 6 Digit)" class="input input-bordered input-lg uppercase font-mono tracking-widest text-center w-full focus:border-primary focus:ring-1 focus:ring-primary rounded-lg" required />
-            <button type="submit" class="btn btn-primary w-full mt-2 font-bold tracking-wide rounded-lg" disabled={isJoining}>
-                {#if isJoining}<span class="loading loading-spinner"></span> Memverifikasi...{:else}Tambah Materi{/if}
+        <div class="tabs tabs-boxed bg-base-200/60 p-1 mb-5 gap-1">
+            <button class="tab tab-sm flex-1 gap-1 {joinMode === 'scan' ? 'tab-active' : ''}" onclick={() => { joinMode = 'scan'; startScan(); }}>
+                <ScanLine class="size-4" /> Scan QR Code
             </button>
-        </form>
+            <button class="tab tab-sm flex-1 gap-1 {joinMode === 'manual' ? 'tab-active' : ''}" onclick={() => { joinMode = 'manual'; stopScanner(); scanError = ''; }}>
+                <Keyboard class="size-4" /> Input Manual
+            </button>
+        </div>
+
+        {#if joinMode === 'scan'}
+            <div class="flex flex-col items-center gap-3">
+                {#if scanError}
+                    <div role="alert" class="alert alert-error alert-soft p-3 text-sm rounded-md font-medium w-full">
+                        <span>{scanError}</span>
+                    </div>
+                {:else if isScanning}
+                    <div id="room_barcode_scanner" class="w-full overflow-hidden rounded-lg border border-base-300 bg-base-200"></div>
+                    <button class="btn btn-ghost btn-sm" onclick={() => stopScanner()}><Camera class="size-4" /> Matikan Kamera</button>
+                {:else}
+                    <div class="flex flex-col items-center justify-center gap-2 w-full py-8 bg-base-200/50 rounded-lg border-2 border-dashed border-base-300">
+                        <Camera class="size-10 text-base-content/40" />
+                        <p class="text-sm text-base-content/60">Arahkan kamera ke QR code kode sesi.</p>
+                        <button class="btn btn-primary btn-sm mt-2" onclick={startScan}><ScanLine class="size-4" /> Mulai Scan</button>
+                    </div>
+                {/if}
+            </div>
+        {:else}
+            <form onsubmit={(e) => { e.preventDefault(); handleJoinRoom(); }} class="flex flex-col gap-4">
+                {#if errorMessage}
+                    <div role="alert" class="alert alert-error alert-soft p-3 text-sm rounded-md font-medium">
+                        <span>{errorMessage}</span>
+                    </div>
+                {/if}
+                <input type="text" bind:value={roomCode} placeholder="(Kode 6 Digit)" class="input input-bordered input-lg uppercase font-mono tracking-widest text-center w-full focus:border-primary focus:ring-1 focus:ring-primary rounded-lg" required />
+                <button type="submit" class="btn btn-primary w-full mt-2 font-bold tracking-wide rounded-lg" disabled={isJoining}>
+                    {#if isJoining}<span class="loading loading-spinner"></span> Memverifikasi...{:else}Tambah Materi{/if}
+                </button>
+            </form>
+        {/if}
     </div>
-    <form method="dialog" class="modal-backdrop"><button>Tutup</button></form>
+    <form method="dialog" class="modal-backdrop"><button onclick={() => stopScanner()}>Tutup</button></form>
 </dialog>

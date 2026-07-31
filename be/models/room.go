@@ -3,7 +3,8 @@ package models
 import "time"
 
 const (
-	RoomTypeInduksi     = "induksi"
+	RoomTypePreTest     = "pre-test"
+	RoomTypePostTest    = "post-test"
 	RoomTypeRefreshment = "refreshment"
 
 	RoomStatusDraft   = "draft"
@@ -15,9 +16,9 @@ type Room struct {
 	ID           uint64     `json:"id" gorm:"primaryKey"`
 	Code         string     `json:"code" gorm:"size:10;not null;unique"`
 	Title        string     `json:"title" gorm:"size:150;not null"`
-	Type         string     `json:"type" gorm:"size:20;not null"` // "induksi" | "refreshment"
+	Type         string     `json:"type" gorm:"size:20;not null"` // "pre-test" | "post-test" | "refreshment"
 	Status       string     `json:"status" gorm:"size:20;not null;default:draft"`
-	PassingScore int        `json:"passing_score" gorm:"not null;default:70"`
+	PassingScore int        `json:"passing_score" gorm:"not null;default:85"`
 	QuestionLimit int       `json:"question_limit" gorm:"not null;default:0"`
 	CreatedBy    *uint64    `json:"created_by,omitempty"`
 	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
@@ -29,7 +30,7 @@ func (Room) TableName() string {
 	return "rooms"
 }
 
-// RoomQuestion: relasi soal <-> room, khusus tipe induksi (flat, tanpa segmen)
+// RoomQuestion: relasi soal <-> room, khusus tipe pre-test/post-test (flat, tanpa segmen)
 type RoomQuestion struct {
 	ID         uint64 `json:"id" gorm:"primaryKey"`
 	RoomID     uint64 `json:"room_id" gorm:"not null"`

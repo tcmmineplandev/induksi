@@ -4,6 +4,7 @@ import (
 	"fe/config"
 	"fe/models"
 	"fe/utils"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -47,6 +48,11 @@ func CreateQuestion(c *gin.Context) {
 		return
 	}
 
+	detail := input.QuestionText
+	if len(detail) > 80 {
+		detail = detail[:80] + "..."
+	}
+	utils.LogAudit(c, uid, "SOAL_CREATE", fmt.Sprintf("Menambahkan soal baru: %s", detail))
 	utils.Success(c, http.StatusCreated, question)
 }
 
@@ -79,11 +85,21 @@ func GetQuestionByID(c *gin.Context) {
 // DeleteQuestion - Menghapus soal dari bank soal
 func DeleteQuestion(c *gin.Context) {
 	id := c.Param("id")
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	var q models.QuestionBank
+	config.DB.Select("question_text").First(&q, id)
+	detail := q.QuestionText
+	if len(detail) > 80 {
+		detail = detail[:80] + "..."
+	}
 
 	if err := config.DB.Delete(&models.QuestionBank{}, id).Error; err != nil {
 		utils.Fail(c, http.StatusInternalServerError, "Gagal menghapus soal")
 		return
 	}
 
+	utils.LogAudit(c, uid, "SOAL_DELETE", fmt.Sprintf("Menghapus soal: %s", detail))
 	utils.Success(c, http.StatusOK, gin.H{"message": "Soal berhasil dihapus"})
 }

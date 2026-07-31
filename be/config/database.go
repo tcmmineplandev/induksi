@@ -70,5 +70,8 @@ func RunMigrations() {
 		ON DELETE SET NULL;
 	`)
 
+	// Migrasi data: ubah tipe 'induksi' menjadi 'post-test'
+	DB.Exec(`UPDATE rooms SET type = 'post-test' WHERE type = 'induksi'`)
+
 	fmt.Println("Migrasi database selesai")
 }

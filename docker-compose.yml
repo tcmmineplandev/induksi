@@ -1,6 +1,22 @@
-version: '3.8'
-
 services:
+  induksi-db:
+    image: postgres:18
+    container_name: induksi-db
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: induksi
+      POSTGRES_PASSWORD: induksi
+      POSTGRES_DB: induksi
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U induksi -d induksi"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   induksi-redis:
     image: redis:alpine
     container_name: induksi-redis
@@ -13,7 +29,9 @@ services:
       - "7500:7500"
     environment:
       - REDIS_URL=induksi-redis:6379
+      - DATABASE_URL=postgres://induksi:induksi@induksi-db:5432/induksi?sslmode=disable
     depends_on:
+      - induksi-db
       - induksi-redis
     restart: unless-stopped
     env_file:
@@ -27,3 +45,6 @@ services:
     depends_on:
       - induksi-be
     restart: unless-stopped
+
+volumes:
+  pgdata:

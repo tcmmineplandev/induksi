@@ -5,6 +5,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
+    import { Trash2, Pencil, X, Image, Info, Plus, List } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL + '/admin';
     const roomId = $page.params.id;
@@ -161,7 +162,7 @@
 </script>
 
 <svelte:head>
-    <title>Editor Induksi - {activeMateri?.title || 'Loading...'}</title>
+    <title>Editor Soal - {activeMateri?.title || 'Loading...'}</title>
     <script type="module" src="https://unpkg.com/cally"></script>
 </svelte:head>
 
@@ -175,7 +176,7 @@
             <div class="navbar bg-base-100 border-b border-base-200 px-4 sm:px-8">
                 <div class="flex-1">
                     <div>
-                        <h1 class="text-xl font-extrabold text-primary">Editor Admin TCM</h1>
+                        <h1 class="text-xl font-extrabold text-primary">Edit Materi</h1>
                     </div>
                 </div>
                 <div class="flex-none gap-2">
@@ -194,13 +195,15 @@
                     <div class="mb-8 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                         <div>
                             <h2 class="text-2xl font-bold">{activeMateri.title}</h2>
-                            <p class="text-sm text-base-content/60 mt-1">Sesuaikan soal induksi dan kelola batas soal acak.</p>
+                            <p class="text-sm text-base-content/60 mt-1">Sesuaikan soal dan kelola batas soal acak.</p>
                         </div>
                         <div class="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-                            <label class="input input-sm input-bordered flex items-center gap-2">
-                                <span class="text-xs font-bold text-base-content/70">Limit Soal Acak:</span>
-                                <input type="number" class="w-16 text-center bg-transparent" min="0" bind:value={activeMateri.question_limit} placeholder="0 (Semua)" />
-                            </label>
+                            <div class="flex items-center gap-2 px-3 py-1.5 border border-base-300 rounded-lg bg-base-100 shadow-sm">
+                                <label class="cursor-pointer flex items-center gap-2">
+                                    <span class="text-xs font-bold text-base-content/70">Acak Semua Soal:</span>
+                                    <input type="checkbox" class="toggle toggle-primary toggle-sm" checked={activeMateri.question_limit > 0} onchange={(e) => activeMateri.question_limit = e.currentTarget.checked ? 1 : 0} />
+                                </label>
+                            </div>
                             <span class="badge badge-primary badge-lg shadow-sm capitalize font-semibold whitespace-nowrap">Mode: {activeMateri.type}</span>
                         </div>
                     </div>
@@ -212,7 +215,7 @@
                             {/each}
                         </div>
                         <button onclick={hapusSoal} class="btn btn-outline btn-error bg-base-100 hover:bg-error hover:text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                            <Trash2 class="h-5 w-5" />
                             Hapus Soal
                         </button>
                     </div>
@@ -229,18 +232,18 @@
                         
                         <div class="absolute top-4 right-4 flex gap-2">
                             <label class="btn btn-sm btn-circle btn-primary shadow-lg cursor-pointer tooltip tooltip-left" data-tip="Ganti Gambar">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
+                                <Pencil class="h-4 w-4" />
                                 <input type="file" accept="image/*" class="hidden" onchange={(e) => prosesFileGambar(e, activeTab - 1)} />
                             </label>
                             <button onclick={() => hapusGambar(activeTab - 1)} class="btn btn-sm btn-circle btn-error shadow-lg tooltip tooltip-left" data-tip="Hapus Gambar">
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+                                <X class="h-4 w-4 text-white" />
                             </button>
                         </div>
                     </div>
                 {:else}
                     <label class="carousel rounded-box w-full max-w-2xl h-64 bg-base-100 border-2 border-dashed border-base-300 flex flex-col items-center justify-center cursor-pointer hover:border-primary hover:bg-base-200 transition-all shadow-sm">
                         <div class="p-4 bg-base-200 rounded-full mb-3 text-base-content/50">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                            <Image class="h-8 w-8" />
                         </div>
                         <span class="opacity-70 font-bold text-lg">Unggah Gambar Soal {activeTab}</span>
                         <span class="opacity-50 text-sm mt-1">Format JPG, PNG, atau WEBP</span>
@@ -268,7 +271,7 @@
                 
                 {#if totalSoal[activeTab - 1].question_type === 'essay'}
                     <div class="alert alert-info bg-info/10 text-info border-info/20 mb-4">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="stroke-current shrink-0 w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                        <Info class="shrink-0 w-6 h-6" />
                         <span>Soal essay tidak memiliki pilihan ganda. Sistem akan menyimpan teks jawaban peserta saat ujian.</span>
                     </div>
                     
@@ -310,14 +313,14 @@
                  onmouseenter={() => fabOpen = true} 
                  onmouseleave={() => fabOpen = false}>
                 <button onclick={() => fabOpen = !fabOpen} class="btn btn-lg btn-circle btn-accent shadow-2xl z-50 transition-transform duration-300 {fabOpen ? 'rotate-45 bg-error border-error text-error-content' : ''}">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                    <Plus class="size-8" />
                 </button>
                 <div class="flex flex-col-reverse items-center gap-3 transition-all duration-300 origin-bottom {fabOpen ? 'scale-100 opacity-100 translate-y-0' : 'scale-50 opacity-0 pointer-events-none translate-y-10'}">
                     <button onclick={tambahSoal} class="btn btn-circle btn-primary tooltip tooltip-left shadow-xl" data-tip="Tambah Soal Pilihan Ganda">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0ZM3.75 12h.007v.008H3.75V12Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm-.375 5.25h.007v.008H3.75v-.008Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
+                        <List class="size-6" />
                     </button>
                     <button onclick={tambahSoalEssay} class="btn btn-circle btn-secondary tooltip tooltip-left shadow-xl" data-tip="Tambah Soal Essay">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6"><path stroke-linecap="round" stroke-linejoin="round" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125" /></svg>
+                        <Pencil class="size-6" />
                     </button>
                 </div>
             </div>

@@ -11,9 +11,9 @@ import (
 
 // TestingCleanup deletes all mock/test data generated during automated E2E tests in Induksi project
 func TestingCleanup(c *gin.Context) {
-	// 1. Delete test users (whose name/email starts with 'testuser_')
+	// 1. Delete test users (whose name/email starts with 'testuser_' or 'auto_test_')
 	var testUsers []models.User
-	if err := config.DB.Where("name LIKE ? OR email LIKE ?", "testuser_%", "%testuser_%").Find(&testUsers).Error; err == nil && len(testUsers) > 0 {
+	if err := config.DB.Where("name LIKE ? OR email LIKE ? OR name LIKE ? OR email LIKE ?", "testuser_%", "%testuser_%", "Auto Test%", "auto_test_%").Find(&testUsers).Error; err == nil && len(testUsers) > 0 {
 		var testUserIDs []uint64
 		for _, u := range testUsers {
 			testUserIDs = append(testUserIDs, u.ID)
@@ -57,16 +57,19 @@ func TestingCleanup(c *gin.Context) {
 		}
 	}
 
-	// 3. Delete test sessions containing 'Test' or 'Sesi Pelatihan'
+	// 3. Delete test sessions containing 'Test' or 'Sesi Pelatihan' or 'Auto'
 	var testSessions []models.TrainingSession
-	if err := config.DB.Where("title LIKE ? OR title LIKE ?", "%Test%", "Sesi Pelatihan%").Find(&testSessions).Error; err == nil && len(testSessions) > 0 {
+	if err := config.DB.Where("title LIKE ? OR title LIKE ? OR title LIKE ?", "%Test%", "Sesi Pelatihan%", "Auto%").Find(&testSessions).Error; err == nil && len(testSessions) > 0 {
 		for _, sess := range testSessions {
-			// Delete session modules relation
 			config.DB.Where("session_id = ?", sess.ID).Delete(&models.SessionModule{})
-			// Delete session
 			config.DB.Delete(&sess)
 		}
 	}
+
+	// 4. Delete orphaned test questions (not linked to any room)
+	config.DB.Exec(`DELETE FROM question_bank WHERE question_text LIKE 'Single Choice Question%'`)
+	config.DB.Exec(`DELETE FROM question_bank WHERE question_text LIKE 'Multiple Answer Question%'`)
+	config.DB.Exec(`DELETE FROM question_bank WHERE question_text LIKE 'Essay Question%'`)
 
 	utils.Success(c, http.StatusOK, gin.H{
 		"message": "Induksi cleanup successful",

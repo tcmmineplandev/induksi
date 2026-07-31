@@ -43,7 +43,7 @@ func main() {
 	}
 
 	log.Printf("Server jalan di port %s", port)
-	if err := r.Run(":" + port); err != nil {
+	if err := r.Run("0.0.0.0:" + port); err != nil {
 		log.Fatalf("Server gagal jalan: %v", err)
 	}
 }

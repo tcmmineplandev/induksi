@@ -13,11 +13,13 @@ type RoomParticipant struct {
 	RoomID      uint64     `json:"room_id"`
 	Room        Room       `gorm:"foreignKey:RoomID" json:"Room"`
 	UserID      uint64     `json:"user_id"`
-	Status      string     `gorm:"type:varchar(50);default:'belajar'" json:"status"`
-	TotalScore  *float64   `json:"total_score,omitempty"`
+	Status                string     `gorm:"type:varchar(50);default:'belajar'" json:"status"`
+	CurrentSegmentOrder   int        `json:"current_segment_order" gorm:"not null;default:1"`
+	TotalScore            *float64   `json:"total_score,omitempty"`
 	IsPassed    *bool      `json:"is_passed,omitempty"`
 	JoinedAt    time.Time  `gorm:"autoCreateTime" json:"joined_at"`
 	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	IsHidden    bool       `json:"is_hidden" gorm:"default:false"`
 }
 
 func (RoomParticipant) TableName() string {

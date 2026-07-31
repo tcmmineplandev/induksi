@@ -101,9 +101,8 @@ func GetRoomDetailForParticipant(c *gin.Context) {
 	userIDContext, _ := c.Get("user_id")
 	uid := userIDContext.(uint64)
 
-	var count int64
-	config.DB.Model(&models.RoomParticipant{}).Where("room_id = ? AND user_id = ?", roomID, uid).Count(&count)
-	if count == 0 {
+	var participant models.RoomParticipant
+	if err := config.DB.Where("room_id = ? AND user_id = ?", roomID, uid).First(&participant).Error; err != nil {
 		utils.Fail(c, http.StatusForbidden, "Akses ditolak! Anda tidak terdaftar.")
 		return
 	}
@@ -111,6 +110,12 @@ func GetRoomDetailForParticipant(c *gin.Context) {
 	var room models.Room
 	if err := config.DB.First(&room, roomID).Error; err != nil {
 		utils.Fail(c, http.StatusNotFound, "Materi tidak ditemukan")
+		return
+	}
+
+	// Pre-test: yang sudah selesai tidak bisa membuka soal lagi
+	if room.Type == models.RoomTypePreTest && participant.Status == models.ParticipantStatusSelesai {
+		utils.Fail(c, http.StatusForbidden, "Pre-test sudah selesai dikerjakan dan tidak dapat diulang.")
 		return
 	}
 
@@ -145,12 +150,35 @@ func GetRoomDetailForParticipant(c *gin.Context) {
 		Order("room_questions.order_index asc").
 		Find(&rawQuestions)
 
-	if room.QuestionLimit > 0 && len(rawQuestions) > room.QuestionLimit {
+	// Jika fitur acak dinyalakan (limit > 0 digunakan sebagai penanda toggle 'acak semua')
+	if room.QuestionLimit > 0 {
+		var pilgans, essays []struct {
+			QuestionForParticipant
+			CorrectChoice string `json:"-"`
+		}
+
+		for _, q := range rawQuestions {
+			if q.QuestionType == "essay" {
+				essays = append(essays, q)
+			} else {
+				pilgans = append(pilgans, q)
+			}
+		}
+
 		rand.Seed(time.Now().UnixNano())
-		rand.Shuffle(len(rawQuestions), func(i, j int) {
-			rawQuestions[i], rawQuestions[j] = rawQuestions[j], rawQuestions[i]
-		})
-		rawQuestions = rawQuestions[:room.QuestionLimit]
+		if len(pilgans) > 0 {
+			rand.Shuffle(len(pilgans), func(i, j int) {
+				pilgans[i], pilgans[j] = pilgans[j], pilgans[i]
+			})
+		}
+		if len(essays) > 0 {
+			rand.Shuffle(len(essays), func(i, j int) {
+				essays[i], essays[j] = essays[j], essays[i]
+			})
+		}
+
+		// Gabungkan kembali: Pilgan dulu, baru Essay
+		rawQuestions = append(pilgans, essays...)
 	}
 
 	var questions []QuestionForParticipant
@@ -243,6 +271,8 @@ func SubmitExam(c *gin.Context) {
 	tx := config.DB.Begin()
 	tx.Where("participant_id = ?", participant.ID).Delete(&models.ParticipantAnswer{})
 
+	earnedPoints := 0.0
+	totalPoints := 0.0
 	correctCount := 0
 	submittedCount := 0
 
@@ -254,10 +284,7 @@ func SubmitExam(c *gin.Context) {
 			submittedCount++
 		}
 
-		// Only store answered questions if QuestionLimit > 0, to avoid inserting blank answers for unassigned random questions
-		if room.QuestionLimit > 0 && !answered {
-			continue
-		}
+		// (Dihapus: validasi skip soal karena kini fitur limit berfungsi sebagai toggle Acak Semua)
 
 		if !answered {
 			selected = "-"
@@ -270,11 +297,40 @@ func SubmitExam(c *gin.Context) {
 
 		if q.QuestionType == "essay" {
 			answer.AnswerText = selected
-			answer.IsCorrect = false // Menunggu penilaian manual jika ada
+			totalPoints += 5.0
+			
+			ans := strings.ToLower(strings.TrimSpace(selected))
+			expected := strings.ToLower(strings.TrimSpace(q.ExpectedAnswer))
+			
+			// Auto-grade essay: Jika ExpectedAnswer diatur, cek kecocokan. Jika tidak, minimal panjang > 5
+			if answered {
+				if expected != "" {
+					if strings.Contains(ans, expected) || ans == expected {
+						answer.IsCorrect = true
+						earnedPoints += 5.0
+						correctCount++
+					} else {
+						answer.IsCorrect = false
+					}
+				} else {
+					if len(ans) > 5 {
+						answer.IsCorrect = true
+						earnedPoints += 5.0
+						correctCount++
+					} else {
+						answer.IsCorrect = false
+					}
+				}
+			} else {
+				answer.IsCorrect = false
+			}
 		} else {
 			answer.SelectedChoice = selected
+			totalPoints += 2.0
+			
 			answer.IsCorrect = answered && isAnswerCorrect(selected, q.CorrectChoice)
 			if answer.IsCorrect {
+				earnedPoints += 2.0
 				correctCount++
 			}
 		}
@@ -286,19 +342,9 @@ func SubmitExam(c *gin.Context) {
 		}
 	}
 
-	totalQuestions := len(questions)
-	if room.QuestionLimit > 0 {
-		totalQuestions = room.QuestionLimit
-		if submittedCount > totalQuestions {
-			tx.Rollback()
-			utils.Fail(c, http.StatusBadRequest, "Jumlah jawaban melebihi batas soal yang diizinkan")
-			return
-		}
-	}
-
 	totalScore := 0.0
-	if totalQuestions > 0 {
-		totalScore = (float64(correctCount) / float64(totalQuestions)) * 100
+	if totalPoints > 0 {
+		totalScore = (earnedPoints / totalPoints) * 100
 	}
 	isPassed := totalScore >= float64(room.PassingScore)
 	now := time.Now()
@@ -314,8 +360,8 @@ func SubmitExam(c *gin.Context) {
 		return
 	}
 
-	// Create certificate if passed
-	if isPassed {
+	// Create certificate if passed (kecuali pre-test: tidak menerbitkan sertifikat)
+	if isPassed && room.Type != models.RoomTypePreTest {
 		roomIDUint, _ := strconv.ParseUint(roomID, 10, 64)
 		certCode := fmt.Sprintf("CERT-%d-%d-%d", uid, roomIDUint, time.Now().Unix())
 		cert := models.Certificate{
@@ -432,35 +478,38 @@ func SaveProgress(c *gin.Context) {
 	})
 }
 
-// ResetUserTraining - User bisa mereset materi yang belum/gagal diselesaikan.
-// AMAN: Sertifikat melindungi materi yang sudah LULUS dari pengulangan.
-// Hanya menghapus data keikutsertaan untuk room yang TIDAK memiliki sertifikat (gagal/belum selesai).
+// ResetUserTraining - User menyembunyikan materi yang sudah lulus dari dashboard.
+// AMAN: Hanya mengubah is_hidden menjadi true untuk room yang sudah LULUS (punya sertifikat).
+// Materi yang belum lulus dibiarkan, karena retake terjadi otomatis.
 func ResetUserTraining(c *gin.Context) {
 	userIDContext, _ := c.Get("user_id")
 	uid := userIDContext.(uint64)
 
-	// Ambil semua room_id yang sudah punya sertifikat (LULUS) → jangan dihapus
+	// Ambil semua room_id yang sudah punya sertifikat (LULUS) → ini yang boleh disembunyikan
 	var certifiedRoomIDs []uint64
 	config.DB.Model(&models.Certificate{}).
 		Where("user_id = ?", uid).
 		Pluck("room_id", &certifiedRoomIDs)
 
-	tx := config.DB.Begin()
-
-	query := tx.Where("user_id = ?", uid)
-	if len(certifiedRoomIDs) > 0 {
-		// Hapus hanya room yang TIDAK ada sertifikatnya (gagal/belum selesai)
-		query = query.Where("room_id NOT IN ?", certifiedRoomIDs)
-	}
-
-	if err := query.Delete(&models.RoomParticipant{}).Error; err != nil {
-		tx.Rollback()
-		utils.Fail(c, http.StatusInternalServerError, "Gagal mereset pelatihan")
+	if len(certifiedRoomIDs) == 0 {
+		utils.Success(c, http.StatusOK, gin.H{"message": "Tidak ada materi tersertifikasi yang bisa disembunyikan."})
 		return
 	}
+
+	tx := config.DB.Begin()
+
+	// Sembunyikan hanya room yang ADA sertifikatnya
+	if err := tx.Model(&models.RoomParticipant{}).
+		Where("user_id = ? AND room_id IN ?", uid, certifiedRoomIDs).
+		Update("is_hidden", true).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal menyembunyikan materi")
+		return
+	}
+
 	tx.Commit()
 
-	utils.Success(c, http.StatusOK, gin.H{"message": "Materi yang belum selesai berhasil di-reset. Materi yang sudah lulus tetap dipertahankan."})
+	utils.Success(c, http.StatusOK, gin.H{"message": "Materi yang sudah selesai berhasil dihilangkan dari dashboard."})
 }
 
 // AdminResetUserTraining - Hanya admin yang boleh mereset data pelatihan peserta tertentu
@@ -513,7 +562,7 @@ func isAnswerCorrect(selected, correct string) bool {
 
 	var selArr []string
 	if err := json.Unmarshal([]byte(selected), &selArr); err != nil {
-		selArr = []string{selected}
+		selArr = strings.Split(selected, ",")
 	}
 
 	var ccArr []string
@@ -543,4 +592,64 @@ func isAnswerCorrect(selected, correct string) bool {
 		}
 	}
 	return true
+}
+
+// RetakeExam - Mengizinkan peserta yang gagal untuk mengulang ujian
+func RetakeExam(c *gin.Context) {
+	roomID := c.Param("id")
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	tx := config.DB.Begin()
+
+	var participant models.RoomParticipant
+	if err := tx.Where("room_id = ? AND user_id = ?", roomID, uid).First(&participant).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusForbidden, "Anda tidak terdaftar di materi ini")
+		return
+	}
+
+	var room models.Room
+	if err := tx.First(&room, roomID).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusNotFound, "Materi tidak ditemukan")
+		return
+	}
+
+	// Pre-test tidak bisa diulang
+	if room.Type == models.RoomTypePreTest {
+		tx.Rollback()
+		utils.Fail(c, http.StatusForbidden, "Pre-test tidak dapat diulang.")
+		return
+	}
+
+	// Boleh retake hanya jika sudah selesai tapi tidak lulus
+	isPassedVal := false
+	if participant.IsPassed != nil {
+		isPassedVal = *participant.IsPassed
+	}
+
+	if participant.Status != models.ParticipantStatusSelesai || isPassedVal {
+		tx.Rollback()
+		utils.Fail(c, http.StatusBadRequest, "Hanya materi yang telah selesai dan tidak lulus yang dapat diulang.")
+		return
+	}
+
+	// Reset status ke belajar
+	if err := tx.Model(&participant).Updates(map[string]interface{}{
+		"status":      "belajar",
+		"total_score": 0,
+		"is_passed":   false,
+	}).Error; err != nil {
+		tx.Rollback()
+		utils.Fail(c, http.StatusInternalServerError, "Gagal mereset status")
+		return
+	}
+
+	// Hapus semua jawaban sebelumnya
+	tx.Where("participant_id = ?", participant.ID).Delete(&models.ParticipantAnswer{})
+
+	tx.Commit()
+
+	utils.Success(c, http.StatusOK, gin.H{"message": "Ujian berhasil direset. Silakan mulai kembali."})
 }

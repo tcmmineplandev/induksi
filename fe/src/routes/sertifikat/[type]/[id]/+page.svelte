@@ -5,6 +5,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal } from '$lib/stores/modal.svelte';
+    import { ArrowLeft, Printer } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL;
     const roomId = $page.params.id;
@@ -14,7 +15,7 @@
     let certificateData = $state<any>(null);
 
     // Hardcode Title based on type as requested
-    const certTitle = roomType === 'induksi' ? "Sertifikat Pelatihan Induksi Baru" : "Sertifikat Refreshment Induksi";
+    const certTitle = roomType === 'pre-test' ? "Sertifikat Pre-Test Induksi" : roomType === 'post-test' ? "Sertifikat Post-Test Induksi" : "Sertifikat Refreshment Induksi";
 
     async function loadData() {
         try {
@@ -195,11 +196,11 @@
     <!-- Action Bar -->
     <div class="no-print w-full max-w-[1123px] flex justify-between items-center mb-6 bg-base-100 p-4 rounded-xl shadow-sm border border-base-300">
         <button onclick={() => goto('/sertifikat')} class="btn btn-ghost btn-sm">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+            <ArrowLeft class="h-5 w-5 mr-1" />
             Kembali
         </button>
         <button onclick={handlePrint} class="btn btn-primary btn-sm px-6">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+            <Printer class="h-5 w-5 mr-1" />
             Cetak / Simpan PDF
         </button>
     </div>
@@ -248,14 +249,13 @@
                 <!-- Footer Area (Signatures & Badge) -->
                 <div style="display: flex; justify-content: space-between; align-items: flex-end; width: 100%; padding: 0 40px; margin-top: auto; margin-bottom: 0px;">
                     
-                    <!-- Left Signature (KTT) -->
+                    <!-- Left Signature (HSEC) -->
                     <div style="display: flex; flex-direction: column; align-items: center; width: 230px;">
                         <div style="height: 60px; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 8px;">
-                            <span style="font-family: 'Brush Script MT', cursive, serif; font-size: 42px; color: #1f2937; opacity: 0.8; transform: rotate(-5deg);">Iman Mandiri</span>
                         </div>
                         <div style="width: 100%; border-top: 1px solid #4b5563; margin-bottom: 6px;"></div>
-                        <strong style="font-size: 17px; color: #111827;">Iman Mandiri</strong>
-                        <span style="font-size: 15px; color: #4b5563;">Kepala Tehnik Tambang (KTT)</span>
+                        <strong style="font-size: 17px; color: #111827;">Cipto Hadi Purnomo</strong>
+                        <span style="font-size: 15px; color: #4b5563;">Manager Departement HSEC</span>
                     </div>
 
                     <!-- Center Badge & Details -->
@@ -271,14 +271,13 @@
                         <p style="font-size: 15px; font-weight: 500; color: #374151; margin: 0;">Certificate ID: {certificateData.room_id}84{certificateData.user_id}94</p>
                     </div>
 
-                    <!-- Right Signature (HSEC) -->
+                    <!-- Right Signature (KTT) -->
                     <div style="display: flex; flex-direction: column; align-items: center; width: 230px;">
                         <div style="height: 60px; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 8px;">
-                            <span style="font-family: 'Brush Script MT', cursive, serif; font-size: 42px; color: #1f2937; opacity: 0.8; transform: rotate(-2deg);">Cipto Hadi</span>
                         </div>
                         <div style="width: 100%; border-top: 1px solid #4b5563; margin-bottom: 6px;"></div>
-                        <strong style="font-size: 17px; color: #111827;">Cipto Hadi Purnomo</strong>
-                        <span style="font-size: 15px; color: #4b5563;">Manager Departement HSEC</span>
+                        <strong style="font-size: 17px; color: #111827;">Iman Mandiri</strong>
+                        <span style="font-size: 15px; color: #4b5563;">Kepala Tehnik Tambang (KTT)</span>
                     </div>
 
                 </div>

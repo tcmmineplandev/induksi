@@ -17,6 +17,7 @@ func GetAuditLogs(c *gin.Context) {
 	limitStr := c.DefaultQuery("limit", "15")
 	search := c.Query("search")
 	action := c.Query("action")
+	filterType := c.Query("type")
 
 	page, _ := strconv.Atoi(pageStr)
 	limit, _ := strconv.Atoi(limitStr)
@@ -40,6 +41,14 @@ func GetAuditLogs(c *gin.Context) {
 
 	if action != "" && action != "all" {
 		db = db.Where("LOWER(action) = ?", strings.ToLower(action))
+	}
+
+	if filterType == "materi" {
+		db = db.Where("action LIKE 'MATERI_%' OR action LIKE 'SOAL_%'")
+	}
+
+	if filterType == "login" {
+		db = db.Where("action = 'USER_LOGIN'")
 	}
 
 	if err := db.Count(&total).Error; err != nil {

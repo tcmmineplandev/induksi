@@ -7,6 +7,7 @@
     import 'driver.js/dist/driver.css';
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
+    import { ClipboardList, FileDown } from 'lucide-svelte';
 
     let sessions = $state<TrainingSession[]>([]);
     let selectedSession = $state<TrainingSession | null>(null);
@@ -84,10 +85,12 @@
         loadSessions();
     });
 
+    let isTourInitialized = false;
     $effect(() => {
         let driverObj: any;
         const hasSeenHistoryTour = localStorage.getItem('hasSeenAdminHistoryTour');
-        if (!hasSeenHistoryTour && !loadingSessions) {
+        if (!hasSeenHistoryTour && !loadingSessions && !isTourInitialized) {
+            isTourInitialized = true;
             setTimeout(() => {
                 driverObj = driver({
                     showProgress: true,
@@ -213,7 +216,7 @@
     <div class="col-span-1 lg:col-span-2" id="tour-history-detail">
         {#if !selectedSession}
             <div class="flex flex-col items-center justify-center h-full min-h-[400px] border-2 border-dashed border-base-300 rounded-box text-base-content/50 bg-base-100/50" in:fade>
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 text-base-content/20" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
+                <ClipboardList class="h-16 w-16 mb-4 text-base-content/20" />
                 <p class="text-lg font-medium text-base-content/70">Pilih Kunci Room</p>
                 <p class="text-sm mt-1">Klik salah satu kode sesi di sebelah kiri untuk melihat daftar peserta.</p>
             </div>
@@ -226,7 +229,7 @@
                             <p class="text-sm text-base-content/70">{selectedSession.title}</p>
                         </div>
                         <button class="btn btn-sm btn-outline btn-success" onclick={exportToCSV} disabled={participants.length === 0}>
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                            <FileDown class="h-4 w-4 mr-1" />
                             Export Excel
                         </button>
                     </div>
@@ -235,7 +238,8 @@
                             <input type="text" placeholder="Cari nama, perusahaan..." class="input input-bordered input-sm w-full max-w-xs" bind:value={searchQuery} />
                             <select class="select select-bordered select-sm" bind:value={filterType}>
                                 <option value="all">Semua Materi</option>
-                                <option value="induksi">Induksi</option>
+                                <option value="pre-test">Pre-Test</option>
+                                <option value="post-test">Post-Test</option>
                                 <option value="refreshment">Refreshment</option>
                             </select>
                         </div>
@@ -289,7 +293,7 @@
                                                     <div class="text-xs opacity-70">{p.department} - {p.division}</div>
                                                 </td>
                                                 <td>
-                                                    <div class="badge badge-sm badge-outline font-bold uppercase {p.room_type === 'induksi' ? 'badge-info' : p.room_type === 'refreshment' ? 'badge-secondary' : 'badge-ghost'}">
+                                                    <div class="badge badge-sm badge-outline font-bold uppercase {p.room_type === 'pre-test' ? 'badge-accent' : p.room_type === 'post-test' ? 'badge-info' : p.room_type === 'refreshment' ? 'badge-secondary' : 'badge-ghost'}">
                                                         {p.room_type || '-'}
                                                     </div>
                                                 </td>

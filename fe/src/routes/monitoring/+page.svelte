@@ -6,6 +6,8 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { Trash2, Inbox, Check, Copy } from 'lucide-svelte';
+    import QrCode from '$lib/components/QrCode.svelte';
 
     const API_URL = PUBLIC_API_URL + '/admin';
 
@@ -33,7 +35,7 @@
                         id: session.code, // The real 6-digit alphanumeric code
                         real_id: session.id,
                         title: session.title,
-                        type: 'Induksi', // Placeholder default
+                        type: 'pelatihan', // Placeholder default
                         is_active: session.is_active !== undefined ? session.is_active : true,
                         is_finished: session.is_finished || false,
                         participants_count: session.participants_count || 0,
@@ -41,6 +43,7 @@
                         extra_count: session.extra_count || 0
                     };
                 });
+                restoreModal();
             }
         } catch (error) {
             console.error("Gagal mengambil data monitoring:", error);
@@ -56,12 +59,34 @@
         clearInterval(intervalId);
     });
 
+    function openQrLarge(code: string) {
+        sessionStorage.setItem('qr_return', JSON.stringify({ route: '/monitoring', modalId: `modal_code_${code}` }));
+        goto(`/qr/${encodeURIComponent(code)}`);
+    }
+
+    function restoreModal() {
+        const raw = sessionStorage.getItem('qr_return');
+        if (!raw) return;
+        sessionStorage.removeItem('qr_return');
+        try {
+            const { modalId } = JSON.parse(raw);
+            setTimeout(() => {
+                (document.getElementById(modalId) as HTMLDialogElement)?.showModal();
+            }, 0);
+        } catch (e) {
+            console.error('Gagal memulihkan modal:', e);
+        }
+    }
+
+    let isTourInitialized = false;
+
     $effect(() => {
-        if (authStore.user?.role === 'admin') {
+        if (authStore.user?.role === 'admin' && !isTourInitialized) {
             const hasSeenMonitoringEmptyTour = localStorage.getItem('hasSeenAdminMonitoringEmptyTour');
             const hasSeenMonitoringPopulatedTour = localStorage.getItem('hasSeenAdminMonitoringPopulatedTour');
 
             if (activeSessions.length === 0 && !hasSeenMonitoringEmptyTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -82,6 +107,7 @@
                     driverObj.drive();
                 }, 1000);
             } else if (activeSessions.length > 0 && !hasSeenMonitoringPopulatedTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -107,7 +133,7 @@
 
     async function deleteSelectedSessions() {
         if (selectedSessions.length === 0) return;
-        const confirmDelete = await showAppConfirm("Konfirmasi Hapus", `Apakah Anda yakin ingin menghapus ${selectedSessions.length} sesi ini?`);
+        const confirmDelete = await showAppConfirm("Tutup & Arsipkan Sesi", `Apakah Anda yakin ingin menutup dan mengarsipkan ${selectedSessions.length} sesi ini ke Log History?`);
         if (!confirmDelete) return;
 
         try {
@@ -173,7 +199,7 @@
 </script>
 
 <svelte:head>
-    <title>Monitoring Room | SIB</title>
+    <title>Monitoring Room | SADAR</title>
 </svelte:head>
 
 <div class="mb-8 flex justify-between items-start">
@@ -183,15 +209,15 @@
     </div>
     <div class="flex gap-2">
         <button class="btn btn-outline btn-error btn-sm px-6" disabled={selectedSessions.length === 0} onclick={deleteSelectedSessions}>
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
-            Hapus
+            <Trash2 class="h-4 w-4 mr-1" />
+            Tutup & Arsipkan
         </button>
     </div>
 </div>
 
 {#if activeSessions.length === 0}
     <div id="tour-monitoring-empty" class="flex flex-col items-center justify-center h-64 border-2 border-dashed border-base-300 rounded-box text-base-content/50 bg-base-100/50">
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 mb-4 text-base-content/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+        <Inbox class="h-12 w-12 mb-4 text-base-content/30" />
         <p class="text-lg font-medium text-base-content/70">Belum ada Sesi Pelatihan aktif</p>
         <p class="text-sm mt-1">Masuk ke halaman <span class="font-bold">Modul Pelatihan</span> lalu klik "Buat Kunci Room" untuk memulai.</p>
     </div>
@@ -250,9 +276,9 @@
                     <p class="text-sm text-base-content/60 font-mono">ID: {session.id}</p>
                     <button class="btn btn-ghost btn-xs btn-square" onclick={() => copyToClipboard(session.id)} title="Copy Code">
                         {#if copiedCode === session.id}
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+                            <Check class="h-4 w-4 text-success" />
                         {:else}
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-base-content/50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                            <Copy class="h-4 w-4 text-base-content/50" />
                         {/if}
                     </button>
                     {#if copiedCode === session.id}
@@ -279,15 +305,19 @@
                         <p class="text-4xl font-black text-primary tracking-[0.2em] font-mono">{session.id}</p>
                         <button class="btn btn-ghost btn-circle" onclick={() => copyToClipboard(session.id)} title="Copy Code">
                             {#if copiedCode === session.id}
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+                                <Check class="h-6 w-6 text-success" />
                             {:else}
-                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-base-content/50 hover:text-primary transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                                <Copy class="h-6 w-6 text-base-content/50 hover:text-primary transition-colors" />
                             {/if}
                         </button>
                     </div>
                     {#if copiedCode === session.id}
                         <span class="text-sm text-success font-bold mt-2 absolute bottom-2">Berhasil disalin!</span>
                     {/if}
+                    <div class="mt-4 flex flex-col items-center gap-1">
+                        <QrCode value={session.id} size={160} onclick={openQrLarge} />
+                        <p class="text-[0.6rem] uppercase font-bold text-base-content/50 tracking-widest mt-1">Scan QR Code</p>
+                    </div>
                 </div>
                 
                 <!-- Moved Avatars into the modal -->

@@ -2,11 +2,14 @@
     import { onMount } from 'svelte';
     import { getAuditLogs } from '$lib/api/client';
     import { fade } from 'svelte/transition';
+    import { Search, FileText, ClipboardList, BookOpen, Eye } from 'lucide-svelte';
+    import { showAppModal } from '$lib/stores/modal.svelte';
 
     let logs = $state<any[]>([]);
     let loading = $state(true);
     let searchQuery = $state('');
     let actionFilter = $state('all');
+    let activeTab = $state('all');
     let page = $state(1);
     let limit = $state(15);
     let total = $state(0);
@@ -16,7 +19,8 @@
     async function loadLogs() {
         loading = true;
         try {
-            const res = await getAuditLogs(page, limit, searchQuery, actionFilter);
+            const filterType = activeTab === 'materi' ? 'materi' : activeTab === 'login' ? 'login' : '';
+            const res = await getAuditLogs(page, limit, searchQuery, actionFilter, filterType);
             logs = res.logs || [];
             total = res.total || 0;
         } catch (error) {
@@ -30,12 +34,14 @@
         page;
         searchQuery;
         actionFilter;
+        activeTab;
         loadLogs();
     });
 
     $effect(() => {
         searchQuery;
         actionFilter;
+        activeTab;
         if (page !== 1) {
             page = 1;
         }
@@ -47,6 +53,16 @@
                 return 'badge-success text-white';
             case 'RESET_USER_TRAINING':
                 return 'badge-error text-white';
+            case 'MATERI_CREATE':
+                return 'badge-primary text-white';
+            case 'MATERI_UPDATE':
+                return 'badge-info text-white';
+            case 'MATERI_DELETE':
+                return 'badge-warning text-white';
+            case 'SOAL_CREATE':
+                return 'badge-accent text-white';
+            case 'SOAL_DELETE':
+                return 'badge-warning text-white';
             default:
                 return 'badge-info text-white';
         }
@@ -54,7 +70,7 @@
 </script>
 
 <svelte:head>
-    <title>Audit Logs - Admin | SIB</title>
+    <title>Audit Logs - Admin | SADAR</title>
 </svelte:head>
 
 <div class="mb-8 flex flex-col md:flex-row md:justify-between md:items-start gap-4">
@@ -62,18 +78,38 @@
         <h1 class="text-3xl font-extrabold text-base-content tracking-tight">Audit Logs / Trail</h1>
         <p class="text-base-content/70 mt-1 max-w-lg">Pantau seluruh riwayat aktivitas penting dan keamanan sistem secara real-time.</p>
     </div>
-    
+
     <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto items-center">
         <select class="select select-bordered select-sm w-full sm:w-auto font-medium" bind:value={actionFilter}>
             <option value="all">Semua Aksi</option>
             <option value="USER_LOGIN">User Login</option>
             <option value="RESET_USER_TRAINING">Reset Pelatihan</option>
+            <option value="MATERI_CREATE">Materi - Buat</option>
+            <option value="MATERI_UPDATE">Materi - Update</option>
+            <option value="MATERI_DELETE">Materi - Hapus</option>
+            <option value="SOAL_CREATE">Soal - Tambah</option>
+            <option value="SOAL_DELETE">Soal - Hapus</option>
         </select>
         <div class="relative w-full sm:w-80">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 absolute left-3 top-3 text-base-content/50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+            <Search class="h-5 w-5 absolute left-3 top-3 text-base-content/50" />
             <input type="text" placeholder="Cari user / IP / detail..." bind:value={searchQuery} class="input input-bordered input-sm w-full pl-10" />
         </div>
     </div>
+</div>
+
+<div class="tabs tabs-bordered mb-6">
+    <button class="tab tab-lg font-semibold {activeTab === 'all' ? 'tab-active' : ''}" onclick={() => activeTab = 'all'}>
+        <ClipboardList class="h-5 w-5 mr-1" />
+        Semua Aktivitas
+    </button>
+    <button class="tab tab-lg font-semibold {activeTab === 'login' ? 'tab-active' : ''}" onclick={() => activeTab = 'login'}>
+        <ClipboardList class="h-5 w-5 mr-1" />
+        Log Login
+    </button>
+    <button class="tab tab-lg font-semibold {activeTab === 'materi' ? 'tab-active' : ''}" onclick={() => activeTab = 'materi'}>
+        <BookOpen class="h-5 w-5 mr-1" />
+        Perubahan Materi
+    </button>
 </div>
 
 <div class="card bg-base-100 shadow-xl border border-base-200">
@@ -84,7 +120,7 @@
             </div>
         {:else if logs.length === 0}
             <div class="flex flex-col items-center justify-center h-64 text-base-content/50 bg-base-200/20">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 text-base-content/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                <FileText class="h-16 w-16 mb-4 text-base-content/30" />
                 <p class="text-lg font-medium text-base-content/70">Belum Ada Log Tercatat</p>
                 <p class="text-sm mt-1">Aktivitas penting sistem akan otomatis dicatat dan ditampilkan di sini.</p>
             </div>
@@ -116,7 +152,16 @@
                                     </span>
                                 </td>
                                 <td>
-                                    <p class="text-sm text-base-content/95 max-w-md break-words font-medium">{log.details}</p>
+                                    {#if (log.details || '').length > 16}
+                                        <div class="flex items-center gap-1.5">
+                                            <p class="text-sm text-base-content/95 font-medium max-w-[16ch] truncate">{log.details}</p>
+                                            <button class="btn btn-ghost btn-xs btn-square tooltip tooltip-top" data-tip="Lihat Detail" onclick={() => showAppModal("Detail Perubahan", log.details)}>
+                                                <Eye class="h-4 w-4 text-primary" />
+                                            </button>
+                                        </div>
+                                    {:else}
+                                        <p class="text-sm text-base-content/95 font-medium">{log.details}</p>
+                                    {/if}
                                 </td>
                                 <td>
                                     <span class="font-mono text-xs bg-base-200 px-2 py-1 rounded border border-base-300 font-bold">{log.ip_address}</span>
@@ -126,7 +171,7 @@
                     </tbody>
                 </table>
             </div>
-            
+
             <div class="p-4 border-t border-base-200 flex justify-between items-center text-sm bg-base-50 rounded-b-xl">
                 <span class="text-base-content/70">Total: {total} log audit</span>
                 <div class="join">

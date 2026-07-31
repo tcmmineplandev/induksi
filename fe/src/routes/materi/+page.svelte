@@ -6,6 +6,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { Trash2, Plus } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL + '/admin';
 
@@ -28,13 +29,15 @@
             fetchMateri(); 
         }
     });
+    let isTourInitialized = false;
 
     $effect(() => {
-        if (authStore.user?.role === 'admin') {
+        if (authStore.user?.role === 'admin' && !isTourInitialized) {
             const hasSeenMateriEmptyTour = localStorage.getItem('hasSeenAdminMateriEmptyTour');
             const hasSeenMateriPopulatedTour = localStorage.getItem('hasSeenAdminMateriPopulatedTour');
 
             if (daftarMateri.length === 0 && !hasSeenMateriEmptyTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -44,7 +47,7 @@
                         steps: [
                             {
                                 element: '#tour-fab-buat',
-                                popover: { title: 'Langkah 1: Buat Modul Baru', description: 'Daftar modul Anda saat ini masih kosong. Silakan klik tombol (+) ini untuk membuat modul Induksi atau Refreshment baru terlebih dahulu.', side: 'top', align: 'center' }
+                                popover: { title: 'Langkah 1: Buat Modul Baru', description: 'Daftar modul Anda saat ini masih kosong. Silakan klik tombol (+) ini untuk membuat modul Pre-Test, Post-Test, atau Refreshment baru terlebih dahulu.', side: 'top', align: 'center' }
                             }
                         ],
                         onDestroyStarted: () => {
@@ -55,6 +58,7 @@
                     driverObj.drive();
                 }, 1000);
             } else if (daftarMateri.length > 0 && !hasSeenMateriPopulatedTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -125,7 +129,7 @@
             });
             const json = await res.json();
             if (json.success) {
-                showAppModal("Sukses", "Berhasil membuat Session ID: " + json.data.code);
+                showAppModal("Sukses", "Sesi pelatihan baru berhasil dibuat! Silakan bagikan kode sesi ini kepada peserta.", json.data.code);
                 selectedRooms = []; 
             } else { showAppModal("Error", "Gagal: " + json.error); }
         } catch (err) { showAppModal("Error", "Koneksi gagal."); }
@@ -174,13 +178,14 @@
         <div class="flex flex-wrap gap-2">
             {#if selectedRooms.length > 0}
                 <button onclick={hapusModulTerpilih} class="btn btn-outline btn-error shadow-lg hover:-translate-y-1 transition-all">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                    <Trash2 class="h-5 w-5" />
                     Hapus
                 </button>
             {/if}
             <div class="join shadow-lg">
                 <button onclick={() => filterMode = 'semua'} class="join-item btn btn-sm sm:btn-md {filterMode === 'semua' ? 'btn-neutral' : 'bg-base-100'}">Semua</button>
-                <button onclick={() => filterMode = 'induksi'} class="join-item btn btn-sm sm:btn-md {filterMode === 'induksi' ? 'btn-primary' : 'bg-base-100'}">Induksi</button>
+                <button onclick={() => filterMode = 'pre-test'} class="join-item btn btn-sm sm:btn-md {filterMode === 'pre-test' ? 'btn-accent' : 'bg-base-100'}">Pre-Test</button>
+                <button onclick={() => filterMode = 'post-test'} class="join-item btn btn-sm sm:btn-md {filterMode === 'post-test' ? 'btn-primary' : 'bg-base-100'}">Post-Test</button>
                 <button onclick={() => filterMode = 'refreshment'} class="join-item btn btn-sm sm:btn-md {filterMode === 'refreshment' ? 'btn-secondary' : 'bg-base-100'}">Refreshment</button>
             </div>
         </div>
@@ -200,7 +205,7 @@
                         </label>
                     </div>
                     <button onclick={() => goto(`/materi/${materi.type.toLowerCase()}/${materi.id}`)} class="card-body p-5 text-left group w-full cursor-pointer">
-                        <div class="badge {materi.type === 'induksi' ? 'badge-primary' : 'badge-secondary'} mb-2 capitalize">{materi.type}</div>
+                        <div class="badge {materi.type === 'pre-test' ? 'badge-accent' : materi.type === 'post-test' ? 'badge-primary' : 'badge-secondary'} mb-2 capitalize">{materi.type}</div>
                         <h2 class="card-title text-xl group-hover:text-primary transition-colors pr-12 leading-tight">{materi.title}</h2>
                         <div class="flex justify-between items-end mt-4 w-full">
                             <p class="text-xs opacity-50 font-mono">ID: {materi.id}</p>
@@ -221,16 +226,15 @@
         </div>
     {/if}
 
-    <div class="fixed bottom-28 right-8 z-40 flex flex-col-reverse items-center gap-4" 
-         onmouseenter={() => fabOpen = true} 
-         onmouseleave={() => fabOpen = false}>
+    <div class="fixed bottom-28 right-8 z-40 flex flex-col-reverse items-center gap-4">
         
         <button id="tour-fab-buat" onclick={() => fabOpen = !fabOpen} class="btn btn-lg btn-circle btn-accent shadow-2xl z-50 transition-transform duration-300 {fabOpen ? 'rotate-45 bg-error border-error text-error-content' : ''}">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+            <Plus class="size-8" />
         </button>
 
         <div class="flex flex-col-reverse items-center gap-3 transition-all duration-300 origin-bottom {fabOpen ? 'scale-100 opacity-100 translate-y-0' : 'scale-50 opacity-0 pointer-events-none translate-y-10'}">
-            <button onclick={() => buatMateriBaru('Induksi')} class="btn btn-circle btn-primary tooltip tooltip-left shadow-xl" data-tip="Buat Induksi"><span class="font-bold">IN</span></button>
+            <button onclick={() => buatMateriBaru('Post-Test')} class="btn btn-circle btn-primary tooltip tooltip-left shadow-xl" data-tip="Buat Post-Test"><span class="font-bold">PO</span></button>
+            <button onclick={() => buatMateriBaru('Pre-Test')} class="btn btn-circle btn-accent tooltip tooltip-left shadow-xl" data-tip="Buat Pre-Test"><span class="font-bold">PRE</span></button>
             <button onclick={() => buatMateriBaru('Refreshment')} class="btn btn-circle btn-secondary tooltip tooltip-left shadow-xl" data-tip="Buat Refreshment"><span class="font-bold">RF</span></button>
         </div>
     </div>

@@ -4,6 +4,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal } from '$lib/stores/modal.svelte';
+    import { ArrowLeft, FileText, BadgeCheck } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL;
     let riwayatLulus = $state<any[]>([]);
@@ -55,7 +56,7 @@
         <div>
             <h1 class="text-3xl font-bold text-base-content flex items-center gap-3">
                 <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                    <ArrowLeft class="h-6 w-6" />
                 </button>
                 Sertifikat Keahlian
             </h1>
@@ -70,7 +71,7 @@
     {:else if riwayatLulus.length === 0}
         <div class="w-full bg-base-100 rounded-box border border-base-300 p-8 sm:p-16 flex flex-col items-center justify-center text-center shadow-sm my-6">
             <div class="w-24 h-24 bg-base-200 rounded-full flex items-center justify-center mb-6">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 text-base-content/30" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+                <FileText class="h-12 w-12 text-base-content/30" />
             </div>
             <h3 class="text-2xl font-bold mb-3">Belum ada sertifikat</h3>
             <p class="text-base-content/70 max-w-md mb-8">Anda belum menyelesaikan ujian pelatihan manapun. Selesaikan ujian di Dasbor untuk mendapatkan sertifikat Anda.</p>
@@ -82,7 +83,7 @@
                 <div class="card bg-base-100 shadow-md border border-base-300 card-hover">
                     <figure class="px-6 pt-6 pb-2">
                         <div class="w-full aspect-[4/3] bg-gradient-to-br from-primary/20 to-secondary/20 rounded-xl flex items-center justify-center relative overflow-hidden">
-                            <svg xmlns="http://www.w3.org/2000/svg" class="h-24 w-24 text-primary/40 absolute" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M6.267 3.455a3.066 3.066 0 001.745-.723 3.066 3.066 0 013.976 0 3.066 3.066 0 001.745.723 3.066 3.066 0 012.812 2.812c.051.643.304 1.254.723 1.745a3.066 3.066 0 010 3.976 3.066 3.066 0 00-.723 1.745 3.066 3.066 0 01-2.812 2.812 3.066 3.066 0 00-1.745.723 3.066 3.066 0 01-3.976 0 3.066 3.066 0 00-1.745-.723 3.066 3.066 0 01-2.812-2.812 3.066 3.066 0 00-.723-1.745 3.066 3.066 0 010-3.976 3.066 3.066 0 00.723-1.745 3.066 3.066 0 012.812-2.812zm7.44 5.252a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clip-rule="evenodd" /></svg>
+                            <BadgeCheck class="h-24 w-24 text-primary/40 absolute" />
                         </div>
                     </figure>
                     <div class="card-body px-6 pt-4 pb-6">

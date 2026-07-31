@@ -15,6 +15,7 @@ type User struct {
 	CompanyName       string     `json:"company_name" gorm:"size:150"`
 	SubcontractorName string     `json:"subcontractor_name" gorm:"size:150"`
 	Department        string     `json:"department" gorm:"size:100"`
+	Job               string     `json:"job" gorm:"size:100"`
 	Division          string     `json:"division" gorm:"size:100"`
 	PermitID          string     `json:"permit_id" gorm:"size:50"`
 	JobPosition       string     `json:"job_position" gorm:"size:100"`

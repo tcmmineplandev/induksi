@@ -5,6 +5,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
+    import { ArrowLeft } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL;
     let roomId = $state<string | null>(null);
@@ -99,7 +100,7 @@
     <div class="navbar bg-base-100 shadow-sm px-4 lg:px-8 justify-between sticky top-0 z-50">
         <div class="flex items-center gap-3">
             <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+                <ArrowLeft class="h-5 w-5" />
             </button>
             <div>
                 <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>

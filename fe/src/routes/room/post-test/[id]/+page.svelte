@@ -64,6 +64,7 @@
     }
 
     let lastQuestionIndex = $state(-1);
+    let isTourInitialized = false;
     $effect(() => {
         if (totalSoal.length > 0 && currentQuestion !== lastQuestionIndex) {
             lastQuestionIndex = currentQuestion;
@@ -72,9 +73,10 @@
             startTimer(currentQ.time_limit || 1);
         }
 
-        if (totalSoal.length > 0) {
+        if (totalSoal.length > 0 && !isTourInitialized) {
             const hasSeenRoomTour = localStorage.getItem('hasSeenRoomTour');
             if (!hasSeenRoomTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -233,22 +235,12 @@
 </script>
 
 <svelte:head>
-    <title>{activeMateri?.title || 'Sesi Ujian'} — Induksi K3</title>
+    <title>{activeMateri?.title || 'Sesi Ujian'} — {activeMateri?.type === 'refreshment' ? 'Refreshment K3' : 'Evaluasi K3'}</title>
 </svelte:head>
 
 <div class="min-h-screen bg-base-200 flex flex-col pb-20 relative">
     
     <div class="bg-base-100/90 backdrop-blur-md shadow-md px-4 lg:px-8 py-4 flex justify-between items-center rounded-b-xl mb-4 sticky top-0 z-30 border-b border-base-300/50">
-        <div class="flex items-center gap-3">
-            <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
-            </button>
-            <div>
-                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
-                <div class="text-xs opacity-70">Soal {currentQuestion} dari {totalSoal.length || 0}</div>
-            </div>
-        </div>
-        
         <div class="flex gap-4 items-center bg-error/10 text-error px-4 py-2 rounded-box border border-error/20 shadow-sm">
             <div class="flex flex-col items-center">
                 <span class="countdown font-mono text-xl sm:text-2xl font-bold">
@@ -262,6 +254,13 @@
                     <span style="--value:{timeRemaining % 60};" aria-live="polite"></span>
                 </span>
                 <span class="text-[10px] font-bold uppercase">Detik</span>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-3 text-right">
+            <div>
+                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
+                <div class="text-xs opacity-70">Soal {currentQuestion} dari {totalSoal.length || 0}</div>
             </div>
         </div>
     </div>

@@ -4,6 +4,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { authStore } from '$lib/stores/auth.svelte';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
+    import { ArrowLeft, Search, XCircle, Check, Trash2 } from 'lucide-svelte';
 
     type User = {
         id: number;
@@ -158,13 +159,13 @@
 </script>
 
 <svelte:head>
-    <title>Kelola Pengguna | SIB</title>
+    <title>Kelola Pengguna | SADAR</title>
 </svelte:head>
 
 <div class="mb-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
     <div class="flex items-center gap-4">
         <button onclick={() => goto('/settings')} class="btn btn-circle btn-ghost btn-sm">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
+            <ArrowLeft class="h-6 w-6" />
         </button>
         <div>
             <h1 class="text-3xl font-extrabold text-base-content tracking-tight">Kelola Pengguna</h1>
@@ -175,7 +176,7 @@
     <div class="form-control w-full sm:w-64">
         <label class="input input-bordered flex items-center gap-2">
             <input type="text" bind:value={searchQuery} class="grow" placeholder="Cari nama atau email..." />
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+            <Search class="h-5 w-5 opacity-50" />
         </label>
     </div>
 </div>
@@ -186,7 +187,7 @@
     </div>
 {:else if errorMsg}
     <div class="alert alert-error my-4">
-        <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+        <XCircle class="shrink-0 h-6 w-6" />
         <span>{errorMsg}</span>
         <button class="btn btn-sm" onclick={loadUsers}>Coba Lagi</button>
     </div>
@@ -213,7 +214,7 @@
                                 </td>
                                 <td>
                                     {#if u.is_profile_complete}
-                                        <div class="badge badge-success badge-sm gap-1"><svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" /></svg> Lengkap</div>
+                                        <div class="badge badge-success badge-sm gap-1"><Check class="h-3 w-3" /> Lengkap</div>
                                     {:else}
                                         <div class="badge badge-warning badge-sm">Belum Lengkap</div>
                                     {/if}
@@ -244,7 +245,7 @@
                                                 onclick={() => deleteUser(u)}
                                                 title="Hapus Akun"
                                             >
-                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                                                <Trash2 class="h-4 w-4" />
                                             </button>
                                         </div>
                                     {:else}

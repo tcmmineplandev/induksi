@@ -5,6 +5,7 @@
     import { showAppModal } from '$lib/stores/modal.svelte';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { Users, Info, Lock, Palette } from 'lucide-svelte';
 
     // List of 35 standard DaisyUI themes
     const themes = [
@@ -24,10 +25,13 @@
     let confirmPassword = $state("");
     let isSubmittingPassword = $state(false);
 
+    let isTourInitialized = false;
+
     $effect(() => {
-        if (authStore.user) {
+        if (authStore.user && !isTourInitialized) {
             const hasSeenSettingsTour = localStorage.getItem('hasSeenSettingsTour');
             if (!hasSeenSettingsTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -64,8 +68,7 @@
         showPasswordModal = true;
     }
 
-    async function submitPasswordChange(e: Event) {
-        e.preventDefault();
+    async function submitPasswordChange() {
         
         if (newPassword !== confirmPassword) {
             showAppModal("Error", "Konfirmasi password baru tidak cocok.");
@@ -108,7 +111,7 @@
 </script>
 
 <svelte:head>
-    <title>Setting | SIB</title>
+    <title>Setting | SADAR</title>
 </svelte:head>
 
 <!-- Modal Ganti Password -->
@@ -117,7 +120,7 @@
         <h3 class="font-bold text-lg">Ganti Password</h3>
         <p class="py-2 text-sm text-base-content/70">Masukkan password lama Anda dan password baru yang diinginkan.</p>
         
-        <form onsubmit={submitPasswordChange} class="flex flex-col gap-4 mt-4">
+        <form onsubmit={(e) => { e.preventDefault(); submitPasswordChange(); }} class="flex flex-col gap-4 mt-4">
             <div class="form-control w-full">
                 <label class="label"><span class="label-text">Password Lama</span></label>
                 <input type="password" bind:value={oldPassword} class="input input-bordered w-full" required />
@@ -154,7 +157,7 @@
     <!-- Bagian Role / User Management -->
     <div class="card bg-base-100 shadow-md border border-base-200">
         <div class="card-body">
-            <h2 class="card-title text-primary"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" /></svg> Role & Pengguna</h2>
+            <h2 class="card-title text-primary"><Users class="h-6 w-6" /> Role & Pengguna</h2>
             <p class="text-sm text-base-content/70 mb-4">Pengaturan role admin dan manajemen daftar pengguna.</p>
             
             {#if authStore.user?.role === 'admin'}
@@ -163,7 +166,7 @@
                 </div>
             {:else}
                 <div class="alert alert-info bg-info/10 text-info-content border-info/20 shadow-sm mt-2">
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="stroke-current shrink-0 w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    <Info class="shrink-0 w-6 h-6" />
                     <span>Fitur manajemen pengguna hanya tersedia untuk akun Administrator.</span>
                 </div>
             {/if}
@@ -173,7 +176,7 @@
     <!-- Bagian Akun / Reset Password -->
     <div class="card bg-base-100 shadow-md border border-base-200">
         <div class="card-body">
-            <h2 class="card-title text-warning"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg> Keamanan Akun</h2>
+            <h2 class="card-title text-warning"><Lock class="h-6 w-6" /> Keamanan Akun</h2>
             <p class="text-sm text-base-content/70 mb-4">Ganti kata sandi untuk akun Anda jika merasa keamanan terancam.</p>
             
             <div class="card-actions">
@@ -185,7 +188,7 @@
     <!-- Bagian Tema Aplikasi -->
     <div class="card bg-base-100 shadow-md border border-base-200 lg:col-span-2" id="tour-ganti-tema">
         <div class="card-body">
-            <h2 class="card-title text-secondary"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01" /></svg> Tampilan & Tema</h2>
+            <h2 class="card-title text-secondary"><Palette class="h-6 w-6" /> Tampilan & Tema</h2>
             <p class="text-sm text-base-content/70 mb-4">Pilih 2 tema favorit Anda dari 35 pilihan tema DaisyUI. Tema ini akan digunakan secara bergantian ketika Anda menekan tombol mode terang/gelap di navigasi atas.</p>
             
             <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4 pt-4">

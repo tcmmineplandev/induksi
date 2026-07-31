@@ -7,6 +7,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { XCircle } from 'lucide-svelte';
 
     import SearchableSelect from '$lib/components/SearchableSelect.svelte';
 
@@ -211,10 +212,13 @@
         }
     });
 
+    let isTourInitialized = false;
+
     $effect(() => {
-        if (authStore.user) {
+        if (authStore.user && !isTourInitialized) {
             const hasSeenProfileTour = localStorage.getItem('hasSeenProfileTour');
             if (!hasSeenProfileTour) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -269,8 +273,7 @@
         }
     }
 
-    async function handleSubmit(e: SubmitEvent) {
-        e.preventDefault();
+    async function handleSubmit() {
         errorMessage = '';
         isLoading = true;
 
@@ -341,17 +344,17 @@
             
             <div class="text-center mb-6">
                 <h2 class="text-3xl font-bold">Lengkapi Profil Anda</h2>
-                <p class="text-base-content/70 mt-2">Anda wajib melengkapi data di bawah ini sebelum dapat mengikuti induksi atau pelatihan.</p>
+                <p class="text-base-content/70 mt-2">Anda wajib melengkapi data di bawah ini sebelum dapat mengikuti pre-test, post-test, atau pelatihan.</p>
             </div>
 
             {#if errorMessage}
                 <div class="alert alert-error mb-6">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="stroke-current shrink-0 h-6 w-6" fill="none" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    <XCircle class="stroke-current shrink-0 h-6 w-6" />
                     <span>{errorMessage}</span>
                 </div>
             {/if}
 
-            <form onsubmit={handleSubmit} class="grid grid-cols-1 md:grid-cols-2 gap-4" id="tour-form-profil">
+            <form onsubmit={(e) => { e.preventDefault(); handleSubmit(); }} class="grid grid-cols-1 md:grid-cols-2 gap-4" id="tour-form-profil">
                 
                 <div 
                     class="md:col-span-2 flex flex-col items-center justify-center gap-2 mb-4 p-6 border-2 border-dashed rounded-box transition-all duration-300 {isDragging ? 'border-primary bg-primary/10 scale-[1.02] shadow-inner shadow-primary/20' : 'border-base-300 bg-base-200/50 hover:border-primary/50'}"

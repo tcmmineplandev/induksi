@@ -88,10 +88,11 @@ export async function getAllCertificates(page = 1, limit = 10, search = '', room
 }
 
 // === AUDIT LOGS API ===
-export async function getAuditLogs(page = 1, limit = 15, search = '', action = ''): Promise<any> {
+export async function getAuditLogs(page = 1, limit = 15, search = '', action = '', filterType = ''): Promise<any> {
 	const token = getToken();
 	let url = `/admin/audit-logs?page=${page}&limit=${limit}`;
 	if (search) url += `&search=${encodeURIComponent(search)}`;
 	if (action) url += `&action=${encodeURIComponent(action)}`;
+	if (filterType) url += `&type=${encodeURIComponent(filterType)}`;
 	return await apiRequest<any>(url, { token });
 }

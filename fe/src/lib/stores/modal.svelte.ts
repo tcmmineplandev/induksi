@@ -5,15 +5,19 @@ export const appModalStore = $state({
     type: 'alert' as 'alert' | 'confirm' | 'prompt',
     inputValue: '',
     inputPlaceholder: '',
+    copyText: '',
     resolve: null as ((value: any) => void) | null
 });
 
-export function showAppModal(title: string, message: string) {
-    appModalStore.type = 'alert';
-    appModalStore.title = title;
-    appModalStore.message = message;
-    appModalStore.isOpen = true;
-    appModalStore.resolve = null;
+export function showAppModal(title: string, message: string, copyText: string = ''): Promise<void> {
+    return new Promise((resolve) => {
+        appModalStore.type = 'alert';
+        appModalStore.title = title;
+        appModalStore.message = message;
+        appModalStore.copyText = copyText;
+        appModalStore.isOpen = true;
+        appModalStore.resolve = resolve;
+    });
 }
 
 export function showAppConfirm(title: string, message: string): Promise<boolean> {
@@ -42,6 +46,7 @@ export function handleModalOk() {
     if (appModalStore.resolve) {
         if (appModalStore.type === 'confirm') appModalStore.resolve(true);
         else if (appModalStore.type === 'prompt') appModalStore.resolve(appModalStore.inputValue);
+        else if (appModalStore.type === 'alert') appModalStore.resolve(undefined);
     }
     appModalStore.isOpen = false;
     appModalStore.resolve = null;
@@ -51,6 +56,7 @@ export function hideAppModal() {
     if (appModalStore.resolve) {
         if (appModalStore.type === 'confirm') appModalStore.resolve(false);
         else if (appModalStore.type === 'prompt') appModalStore.resolve(null);
+        else if (appModalStore.type === 'alert') appModalStore.resolve(undefined);
     }
     appModalStore.isOpen = false;
     appModalStore.resolve = null;

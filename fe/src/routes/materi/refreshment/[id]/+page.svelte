@@ -5,6 +5,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
+    import { Trash2, Plus, Info, Video, HelpCircle, Inbox, FileEdit } from 'lucide-svelte';
 
     const API_URL = PUBLIC_API_URL + '/admin';
     const roomId = $page.params.id;
@@ -235,7 +236,7 @@
             <div class="navbar bg-base-100 border-b border-base-200 px-4 sm:px-8">
                 <div class="flex-1">
                     <div>
-                        <h1 class="text-xl font-extrabold text-primary">Sequence Editor TCM</h1>
+                        <h1 class="text-xl font-extrabold text-primary">Edit Materi</h1>
                     </div>
                 </div>
                 <div class="flex-none gap-2">
@@ -255,10 +256,12 @@
                         <p class="text-sm text-base-content/60 mt-1">Sesuaikan urutan materi, video, soal, dan batas soal acak untuk pelatihan ini.</p>
                     </div>
                     <div class="flex flex-col sm:flex-row items-end sm:items-center gap-3">
-                        <label class="input input-sm input-bordered flex items-center gap-2">
-                            <span class="text-xs font-bold text-base-content/70">Limit Soal Acak:</span>
-                            <input type="number" class="w-16 text-center bg-transparent" min="0" bind:value={activeMateri.question_limit} placeholder="0 (Semua)" />
-                        </label>
+                            <div class="flex items-center gap-2 px-3 py-1.5 border border-base-300 rounded-lg bg-base-100 shadow-sm">
+                                <label class="cursor-pointer flex items-center gap-2">
+                                    <span class="text-xs font-bold text-base-content/70">Acak Semua Soal:</span>
+                                    <input type="checkbox" class="toggle toggle-primary toggle-sm" checked={activeMateri.question_limit > 0} onchange={(e) => activeMateri.question_limit = e.currentTarget.checked ? 1 : 0} />
+                                </label>
+                            </div>
                         <span class="badge badge-secondary badge-lg shadow-sm capitalize font-semibold whitespace-nowrap">Mode: Refreshment</span>
                     </div>
                 </div>
@@ -269,10 +272,10 @@
                         {#each slides as slide, index}
                             <button onclick={() => { activeSlide = index; if(slide.type === 'video') resetVideoState(); }} class="tab font-bold text-lg px-6 {activeSlide === index ? 'tab-active' : ''} flex items-center gap-2 transition-all">
                                 {#if slide.type === 'video'}
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                                    <Video class="h-4 w-4" />
                                     {getLabelTab(index)}
                                 {:else}
-                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                                    <HelpCircle class="h-4 w-4" />
                                     {getLabelTab(index)}
                                 {/if}
                             </button>
@@ -280,7 +283,7 @@
                     </div>
                     
                     <button onclick={hapusSlide} class="btn btn-outline btn-error bg-base-100 hover:bg-error hover:text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                        <Trash2 class="h-5 w-5" />
                         Hapus Slide
                     </button>
                 </div>
@@ -345,7 +348,7 @@
                         
                         {#if slides[activeSlide].data.question_type === 'essay'}
                             <div class="alert alert-info bg-info/10 text-info border-info/20 mb-4">
-                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="stroke-current shrink-0 w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                <Info class="shrink-0 w-6 h-6" />
                                 <span>Soal essay tidak memiliki pilihan ganda. Sistem akan menyimpan teks jawaban peserta saat ujian.</span>
                             </div>
                             
@@ -385,7 +388,7 @@
             </div>
         {:else}
             <div class="flex flex-col items-center justify-center h-80 border-2 border-dashed border-base-300 rounded-box text-base-content/50 bg-base-100 mt-8 shadow-sm">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-16 w-16 mb-4 text-base-300" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" /></svg>
+                <Inbox class="h-16 w-16 mb-4 text-base-300" />
                 <p class="font-bold text-xl text-center px-4">Modul Masih Kosong</p>
                 <p class="text-sm mt-2 text-center max-w-md">Gunakan menu di sudut kanan bawah untuk mulai menyusun materi (Video atau Soal).</p>
             </div>
@@ -396,18 +399,18 @@
              onmouseleave={() => fabOpen = false}>
             
             <button onclick={() => fabOpen = !fabOpen} class="btn btn-lg btn-circle btn-primary shadow-2xl z-50 transition-transform duration-300 {fabOpen ? 'rotate-45 bg-error border-error text-error-content' : ''}">
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-8"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15" /></svg>
+                <Plus class="size-8" />
             </button>
 
             <div class="flex flex-col-reverse items-center gap-3 transition-all duration-300 origin-bottom {fabOpen ? 'scale-100 opacity-100 translate-y-0' : 'scale-50 opacity-0 pointer-events-none translate-y-10'}">
                 <button onclick={tambahSlideSoalEssay} class="btn btn-circle btn-accent text-white shadow-xl tooltip tooltip-left" data-tip="Tambah Soal Essay">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+                    <FileEdit class="h-6 w-6" />
                 </button>
                 <button onclick={tambahSlideSoal} class="btn btn-circle btn-info text-white shadow-xl tooltip tooltip-left" data-tip="Tambah Soal PG">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    <HelpCircle class="h-6 w-6" />
                 </button>
                 <button onclick={tambahSlideVideo} class="btn btn-circle btn-secondary text-white shadow-xl tooltip tooltip-left" data-tip="Tambah Video">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg>
+                    <Video class="h-6 w-6" />
                 </button>
             </div>
         </div>

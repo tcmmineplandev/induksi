@@ -76,6 +76,7 @@
     }
 
     let lastSlideIndex = $state(-1);
+    let isTourInitialized = false;
     $effect(() => {
         if (sequence.length > 0 && currentSlide !== lastSlideIndex) {
             lastSlideIndex = currentSlide;
@@ -88,7 +89,8 @@
             }
 
             const hasSeenRoomTour = localStorage.getItem('hasSeenRoomTour');
-            if (!hasSeenRoomTour) {
+            if (!hasSeenRoomTour && !isTourInitialized) {
+                isTourInitialized = true;
                 setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
@@ -262,16 +264,6 @@
 <div class="min-h-screen bg-base-200 flex flex-col pb-20 relative">
     
     <div class="bg-base-100 shadow-sm px-4 lg:px-8 py-4 flex justify-between items-center rounded-b-xl mb-4 relative z-10">
-        <div class="flex items-center gap-3">
-            <button onclick={() => goto('/dashboard')} class="btn btn-ghost btn-circle btn-sm">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>
-            </button>
-            <div>
-                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
-                <div class="text-xs opacity-70">Progress {currentSlide + 1} / {sequence.length || 0}</div>
-            </div>
-        </div>
-        
         <div class="flex items-center gap-2 font-mono text-lg font-bold {isTimerActive ? 'text-error bg-error/10 border border-error/20 shadow-sm' : 'text-secondary bg-secondary/10'} px-4 py-2 rounded-box">
             {#if isTimerActive}
                 <div class="flex flex-col items-center">
@@ -290,6 +282,13 @@
             {:else}
                 <span>Refreshment</span>
             {/if}
+        </div>
+
+        <div class="flex items-center gap-3 text-right">
+            <div>
+                <div class="font-bold text-lg leading-tight">{activeMateri?.title || 'Memuat...'}</div>
+                <div class="text-xs opacity-70">Progress {currentSlide + 1} / {sequence.length || 0}</div>
+            </div>
         </div>
     </div>
 

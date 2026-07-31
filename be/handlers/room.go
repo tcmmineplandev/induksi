@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -20,7 +21,7 @@ import (
 func CreateRoom(c *gin.Context) {
 	var input struct {
 		Title string `json:"title" binding:"required"`
-		Type  string `json:"type" binding:"required,oneof=induksi refreshment"`
+		Type  string `json:"type" binding:"required,oneof=pre-test post-test refreshment"`
 	}
 
 	if err := c.ShouldBindJSON(&input); err != nil {
@@ -37,7 +38,7 @@ func CreateRoom(c *gin.Context) {
 		Title:        input.Title,
 		Type:         input.Type,
 		Status:       models.RoomStatusDraft,
-		PassingScore: 70, // Pastikan nilai passing score diset ke 70 agar tidak 0
+		PassingScore: 85, // Diset ke 85 (85%) sesuai permintaan
 		CreatedBy:    &uid,
 		Code:         dummyCode,
 	}
@@ -47,7 +48,100 @@ func CreateRoom(c *gin.Context) {
 		return
 	}
 
+	utils.LogAudit(c, uid, "MATERI_CREATE", fmt.Sprintf("Membuat materi baru: %s (tipe: %s)", room.Title, room.Type))
 	utils.Success(c, http.StatusCreated, room)
+}
+
+func clipAuditValue(s string, n int) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "..."
+}
+
+func qLabel(q models.QuestionBank) string {
+	if q.QuestionType == "essay" {
+		return "essay"
+	}
+	return "pilgan"
+}
+
+func diffQuestion(no int, oldQ, newQ models.QuestionBank) []string {
+	var lines []string
+	if oldQ.QuestionType != newQ.QuestionType {
+		lines = append(lines, fmt.Sprintf("Soal No.%d: tipe %s -> %s", no, qLabel(oldQ), qLabel(newQ)))
+	}
+	if oldQ.QuestionText != newQ.QuestionText {
+		lines = append(lines, fmt.Sprintf("Soal No.%d (%s) pertanyaan: \"%s\" -> \"%s\"", no, qLabel(newQ), clipAuditValue(oldQ.QuestionText, 40), clipAuditValue(newQ.QuestionText, 40)))
+	}
+	letters := []string{"A", "B", "C", "D", "E"}
+	oldChoices := []string{oldQ.ChoiceA, oldQ.ChoiceB, oldQ.ChoiceC, oldQ.ChoiceD, oldQ.ChoiceE}
+	newChoices := []string{newQ.ChoiceA, newQ.ChoiceB, newQ.ChoiceC, newQ.ChoiceD, newQ.ChoiceE}
+	for i := range letters {
+		if oldChoices[i] != newChoices[i] {
+			lines = append(lines, fmt.Sprintf("Soal No.%d (%s) jawaban %s: \"%s\" -> \"%s\"", no, qLabel(newQ), letters[i], clipAuditValue(oldChoices[i], 40), clipAuditValue(newChoices[i], 40)))
+		}
+	}
+	if oldQ.CorrectChoice != newQ.CorrectChoice {
+		lines = append(lines, fmt.Sprintf("Soal No.%d (%s) kunci: \"%s\" -> \"%s\"", no, qLabel(newQ), clipAuditValue(oldQ.CorrectChoice, 40), clipAuditValue(newQ.CorrectChoice, 40)))
+	}
+	if oldQ.ExpectedAnswer != newQ.ExpectedAnswer {
+		lines = append(lines, fmt.Sprintf("Soal No.%d (%s) jawaban essay: \"%s\" -> \"%s\"", no, qLabel(newQ), clipAuditValue(oldQ.ExpectedAnswer, 40), clipAuditValue(newQ.ExpectedAnswer, 40)))
+	}
+	if oldQ.ImageURL != newQ.ImageURL {
+		lines = append(lines, fmt.Sprintf("Soal No.%d (%s) gambar berubah", no, qLabel(newQ)))
+	}
+	return lines
+}
+
+type videoData struct {
+	URL      string
+	Duration int
+}
+
+func buildContentDiff(oldQ, newQ []models.QuestionBank, oldSeg, newSeg []videoData) []string {
+	var lines []string
+
+	maxQ := len(oldQ)
+	if len(newQ) > maxQ {
+		maxQ = len(newQ)
+	}
+	for i := 0; i < maxQ; i++ {
+		no := i + 1
+		switch {
+		case i < len(oldQ) && i < len(newQ):
+			lines = append(lines, diffQuestion(no, oldQ[i], newQ[i])...)
+		case i >= len(oldQ):
+			lines = append(lines, fmt.Sprintf("Tambah soal No.%d (%s): \"%s\"", no, qLabel(newQ[i]), clipAuditValue(newQ[i].QuestionText, 40)))
+		default:
+			lines = append(lines, fmt.Sprintf("Hapus soal No.%d (%s): \"%s\"", no, qLabel(oldQ[i]), clipAuditValue(oldQ[i].QuestionText, 40)))
+		}
+	}
+
+	maxV := len(oldSeg)
+	if len(newSeg) > maxV {
+		maxV = len(newSeg)
+	}
+	for i := 0; i < maxV; i++ {
+		no := i + 1
+		switch {
+		case i < len(oldSeg) && i < len(newSeg):
+			if oldSeg[i].URL != newSeg[i].URL {
+				lines = append(lines, fmt.Sprintf("Video No.%d: url berubah", no))
+			}
+			if oldSeg[i].Duration != newSeg[i].Duration {
+				lines = append(lines, fmt.Sprintf("Video No.%d: durasi %d -> %d detik", no, oldSeg[i].Duration, newSeg[i].Duration))
+			}
+		case i >= len(oldSeg):
+			lines = append(lines, fmt.Sprintf("Tambah video No.%d", no))
+		default:
+			lines = append(lines, fmt.Sprintf("Hapus video No.%d", no))
+		}
+	}
+
+	return lines
 }
 
 // GetAllRooms - Menampilkan semua materi
@@ -108,11 +202,39 @@ func SaveRoomContent(c *gin.Context) {
 		return
 	}
 
+	// Ambil data lama SEBELUM dihapus untuk diff audit log
+	type oldQuestion struct {
+		models.QuestionBank
+		OrderIndex int `json:"order_index"`
+	}
+	var oldQuestions []oldQuestion
+	config.DB.Table("question_bank").
+		Select("question_bank.*, room_questions.order_index").
+		Joins("join room_questions on room_questions.question_id = question_bank.id").
+		Where("room_questions.room_id = ?", room.ID).
+		Order("room_questions.order_index asc").
+		Find(&oldQuestions)
+
+	var oldSegs []models.RoomSegment
+	config.DB.Where("room_id = ?", room.ID).Order("order_index asc").Find(&oldSegs)
+
+	oldQList := make([]models.QuestionBank, 0, len(oldQuestions))
+	for _, oq := range oldQuestions {
+		oldQList = append(oldQList, oq.QuestionBank)
+	}
+	oldVideos := make([]videoData, 0, len(oldSegs))
+	for _, os := range oldSegs {
+		oldVideos = append(oldVideos, videoData{URL: os.VideoURL, Duration: os.Duration})
+	}
+
 	tx := config.DB.Begin()
 
 	// Bersihkan data lama
 	tx.Where("room_id = ?", room.ID).Delete(&models.RoomQuestion{})
 	tx.Where("room_id = ?", room.ID).Delete(&models.RoomSegment{})
+
+	var newQList []models.QuestionBank
+	var newVideos []videoData
 
 	// Simpan berdasarkan urutan Slide (Index)
 	for i, slide := range input.Slides {
@@ -129,6 +251,7 @@ func SaveRoomContent(c *gin.Context) {
 				utils.Fail(c, http.StatusInternalServerError, "Gagal menyimpan segment video: "+err.Error())
 				return
 			}
+			newVideos = append(newVideos, videoData{URL: slide.URL, Duration: slide.Duration})
 		} else if slide.Type == "question" {
 			if slide.Data.QuestionText == "" {
 				continue
@@ -183,10 +306,18 @@ func SaveRoomContent(c *gin.Context) {
 				utils.Fail(c, http.StatusInternalServerError, "Gagal menghubungkan soal: "+err.Error())
 				return
 			}
+			newQList = append(newQList, q)
 		}
 	}
 
 	tx.Commit()
+
+	diffLines := buildContentDiff(oldQList, newQList, oldVideos, newVideos)
+	if len(diffLines) > 0 {
+		utils.LogAudit(c, uid, "MATERI_UPDATE", fmt.Sprintf("Update materi %s:\n%s", room.Title, strings.Join(diffLines, "\n")))
+	} else {
+		utils.LogAudit(c, uid, "MATERI_UPDATE", fmt.Sprintf("Update materi %s tanpa perubahan konten", room.Title))
+	}
 	utils.Success(c, http.StatusOK, gin.H{"message": "Sequence materi berhasil diperbarui!"})
 }
 
@@ -374,6 +505,17 @@ func DeleteRooms(c *gin.Context) {
 		return
 	}
 
+	userIDContext, _ := c.Get("user_id")
+	uid := userIDContext.(uint64)
+
+	// Ambil nama materi sebelum dihapus untuk audit log
+	var deletedRooms []models.Room
+	config.DB.Where("id IN ?", input.RoomIDs).Find(&deletedRooms)
+	roomNames := make([]string, 0, len(deletedRooms))
+	for _, r := range deletedRooms {
+		roomNames = append(roomNames, r.Title)
+	}
+
 	tx := config.DB.Begin()
 	defer func() {
 		if r := recover(); r != nil {
@@ -416,5 +558,7 @@ func DeleteRooms(c *gin.Context) {
 		return
 	}
 
+	names := strings.Join(roomNames, ", ")
+	utils.LogAudit(c, uid, "MATERI_DELETE", fmt.Sprintf("Menghapus materi: %s", names))
 	utils.Success(c, http.StatusOK, gin.H{"message": "Modul berhasil dihapus"})
 }
