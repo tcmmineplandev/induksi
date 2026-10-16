@@ -8,3 +8,8 @@ be/tests/test_output.txt
 
 # Claude Code (lokal)
 .claude/
+
+# .agents: hanya .md yang dibawa
+.agents/**
+!.agents/**/
+!.agents/**/*.md
