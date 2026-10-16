@@ -5,3 +5,6 @@ be/tests/test_output.txt
 # Secrets
 .env
 !.env.example
+
+# Claude Code (lokal)
+.claude/
