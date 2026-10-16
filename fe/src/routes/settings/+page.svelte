@@ -6,6 +6,7 @@
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
     import { Users, Info, Lock, Palette } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     // List of 35 standard DaisyUI themes
     const themes = [
@@ -93,6 +94,13 @@
                 })
             });
             const data = await res.json();
+            // Endpoint ini memakai 401 untuk dua hal berbeda: token kedaluwarsa
+            // (dari middleware) DAN password lama yang salah (be/handlers/profile.go).
+            // Hanya yang pertama boleh melempar user ke halaman login -- kalau tidak,
+            // salah ketik password lama akan menendang keluar sendirinya.
+            if (res.status === 401 && !String(data.error ?? '').toLowerCase().includes('password')) {
+                if (sesiHabis(res.status)) return;
+            }
             if (res.ok) {
                 showAppModal("Berhasil", "Password berhasil diubah!");
                 showPasswordModal = false;
@@ -100,7 +108,7 @@
                 newPassword = "";
                 confirmPassword = "";
             } else {
-                showAppModal("Gagal", data.message || "Gagal mengubah password.");
+                showAppModal("Gagal", data.error || "Gagal mengubah password.");
             }
         } catch (error) {
             showAppModal("Error", "Terjadi kesalahan jaringan.");

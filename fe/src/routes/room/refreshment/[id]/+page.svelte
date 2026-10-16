@@ -7,11 +7,15 @@
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL;
     const roomId = $page.params.id; 
 
     let activeMateri = $state<any>(null);
+    // Dibedakan dari `activeMateri` supaya modul tanpa video/soal atau yang gagal
+    // dimuat tidak berakhir sebagai spinner yang berputar selamanya.
+    let isLoadingContent = $state(true);
     let sequence = $state<any[]>([]);
     let currentSlide = $state(0);
 
@@ -138,6 +142,7 @@
             const res = await fetch(`${API_URL}/participant/rooms/${roomId}`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             
             if (json.success) {
@@ -160,7 +165,11 @@
             } else {
                 showAppModal("Error", json.error); goto('/dashboard');
             }
-        } catch (err) { showAppModal("Error", "Koneksi gagal saat memuat materi."); goto('/dashboard'); }
+        } catch (err) {
+            showAppModal("Error", "Koneksi gagal saat memuat materi."); goto('/dashboard');
+        } finally {
+            isLoadingContent = false;
+        }
     }
 
     function pilihJawaban(pilihan: string, soalId: number) {
@@ -204,7 +213,12 @@
                 'Authorization': `Bearer ${authStore.token}`
             },
             body: JSON.stringify({ answers: jawabanPeserta })
-        }).catch(err => console.error('Failed to autosave progress:', err));
+        })
+            // Autosave berjalan di latar belakang. Kalau tokennya sudah kedaluwarsa,
+            // peserta harus tahu sekarang juga -- kalau didiamkan, ia terus menjawab
+            // soal yang jawabannya tidak lagi tersimpan dan baru ditendang saat submit.
+            .then((res) => sesiHabis(res.status))
+            .catch(err => console.error('Failed to autosave progress:', err));
     }
 
     function handleNext() {
@@ -234,6 +248,7 @@
             body: JSON.stringify({ answers: jawabanPeserta })
         });
 
+        if (sesiHabis(res.status)) return;
         const json = await res.json();
         if (json.success) {
             const hasil = json.data;
@@ -258,7 +273,7 @@
 </script>
 
 <svelte:head>
-    <title>{activeMateri?.title || 'Sesi Refreshment'} — K3 Tambang</title>
+    <title>{activeMateri?.title || 'Sesi Induksi Karyawan'} — K3 Tambang</title>
 </svelte:head>
 
 <div class="min-h-screen bg-base-200 flex flex-col pb-20 relative">
@@ -280,7 +295,7 @@
                     <span class="text-[10px] font-bold uppercase">Detik</span>
                 </div>
             {:else}
-                <span>Refreshment</span>
+                <span>Induksi Karyawan</span>
             {/if}
         </div>
 
@@ -303,8 +318,16 @@
             </div>
         {/if}
 
-        {#if !activeMateri || sequence.length === 0}
+        {#if isLoadingContent}
             <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+        {:else if !activeMateri || sequence.length === 0}
+            <div class="w-full max-w-2xl mt-20 mx-auto text-center bg-base-100 border border-base-300 rounded-box p-10 shadow-sm">
+                <h2 class="text-2xl font-bold mb-3">Materi belum siap</h2>
+                <p class="text-base-content/70 mb-6">
+                    {activeMateri ? 'Admin belum menambahkan video atau soal pada modul ini.' : 'Materi tidak ditemukan atau Anda tidak memiliki akses.'}
+                </p>
+                <button class="btn btn-primary" onclick={() => goto('/dashboard')}>Kembali ke Dasbor</button>
+            </div>
         {:else}
 
             <div class="card w-full max-w-4xl bg-base-100 shadow-xl border border-base-300">

@@ -10,6 +10,7 @@
     import { XCircle } from 'lucide-svelte';
 
     import SearchableSelect from '$lib/components/SearchableSelect.svelte';
+    import { sesiHabis } from '$lib/session';
 
     let alias_name = $state('');
     let full_name = $state('');
@@ -293,6 +294,7 @@
                     headers: { 'Authorization': `Bearer ${authStore.token}` },
                     body: formData
                 });
+                if (sesiHabis(uploadRes.status)) return;
                 const uploadJson = await uploadRes.json();
                 
                 if (uploadRes.ok && uploadJson.data?.image_url) {

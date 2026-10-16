@@ -21,6 +21,12 @@ services:
     image: redis:alpine
     container_name: induksi-redis
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   induksi-be:
     build: ./be
@@ -36,6 +42,25 @@ services:
     restart: unless-stopped
     env_file:
       - ./be/.env
+    volumes:
+      # Berkas unggahan (foto profil, gambar soal, video materi, PNG hasil konversi
+      # PDF presentasi) WAJIB tinggal di luar container. Tanpa baris ini isinya ikut
+      # terhapus setiap rebuild, sementara baris DB-nya tetap menunjuk ke sana --
+      # hasilnya 404 di mana-mana padahal datanya "ada" menurut database.
+      #
+      # Sengaja bind-mount ke ./be/uploads, bukan named volume, supaya folder yang
+      # dipakai saat menjalankan backend langsung di host sama persis dengan yang
+      # dipakai container. Folder ini sudah masuk .gitignore.
+      - ./be/uploads:/app/uploads
+    # 127.0.0.1 bukan localhost: di dalam container `localhost` resolve ke ::1
+    # lebih dulu, sedangkan Gin cuma bind IPv4 0.0.0.0 -- pakai localhost bikin
+    # healthcheck selalu "connection refused" padahal servernya sehat.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7500/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
 
   induksi-fe:
     build: ./fe
@@ -45,6 +70,12 @@ services:
     depends_on:
       - induksi-be
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:7300/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
 
 volumes:
   pgdata:

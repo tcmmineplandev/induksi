@@ -3,9 +3,14 @@ package models
 import "time"
 
 const (
-	RoomTypePreTest     = "pre-test"
-	RoomTypePostTest    = "post-test"
+	RoomTypePreTest  = "pre-test"
+	RoomTypePostTest = "post-test"
+	// RoomTypeRefreshment: nilai slug tetap "refreshment" supaya data lama tidak
+	// perlu dimigrasi; di UI label-nya ditampilkan sebagai "Induksi Karyawan".
 	RoomTypeRefreshment = "refreshment"
+	// RoomTypeTrainingDDT berperilaku sama persis dengan post-test (soal flat,
+	// tanpa segmen video) dan menerbitkan sertifikat saat lulus.
+	RoomTypeTrainingDDT = "training-ddt"
 
 	RoomStatusDraft   = "draft"
 	RoomStatusAktif   = "aktif"
@@ -16,7 +21,7 @@ type Room struct {
 	ID           uint64     `json:"id" gorm:"primaryKey"`
 	Code         string     `json:"code" gorm:"size:10;not null;unique"`
 	Title        string     `json:"title" gorm:"size:150;not null"`
-	Type         string     `json:"type" gorm:"size:20;not null"` // "pre-test" | "post-test" | "refreshment"
+	Type         string     `json:"type" gorm:"size:20;not null"` // "pre-test" | "post-test" | "refreshment" | "training-ddt"
 	Status       string     `json:"status" gorm:"size:20;not null;default:draft"`
 	PassingScore int        `json:"passing_score" gorm:"not null;default:85"`
 	QuestionLimit int       `json:"question_limit" gorm:"not null;default:0"`

@@ -3,6 +3,7 @@
     import { goto } from '$app/navigation';
     import { QrCode as QrIcon, ChevronLeft, Copy, Check } from 'lucide-svelte';
     import QrCode from '$lib/components/QrCode.svelte';
+    import { copyToClipboard } from '$lib/clipboard';
 
     const code = $page.params.code || '';
     let copied = $state(false);
@@ -11,7 +12,7 @@
     const qrSize = $derived(step % 2 === 0 ? 420 : 720);
 
     function copyCode() {
-        navigator.clipboard.writeText(code);
+        copyToClipboard(code);
         copied = true;
         setTimeout(() => { copied = false; }, 2000);
     }

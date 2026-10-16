@@ -1,4 +1,5 @@
 import { PUBLIC_API_URL } from '$env/static/public';
+import { sesiHabis } from '$lib/session';
 
 const BASE_URL = PUBLIC_API_URL;
 
@@ -35,6 +36,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 		headers,
 		body: body ? JSON.stringify(body) : undefined
 	});
+
+	// 401 di sini hanya bisa datang dari middleware JWT, sebab endpoint yang
+	// memakai 401 untuk arti lain (login, OTP) dipanggil tanpa token.
+	if (token && sesiHabis(res.status)) {
+		throw new ApiError('Sesi Anda sudah berakhir. Silakan masuk kembali.', 401);
+	}
 
 	const json = await res.json().catch(() => null);
 

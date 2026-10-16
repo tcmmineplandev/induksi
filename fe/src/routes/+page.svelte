@@ -16,7 +16,7 @@
 	const faqs = [
 		{
 			q: "Apa itu SADAR (Safety Awareness & Digital Assessment Report)?",
-			a: "SADAR adalah platform e-learning mandiri yang dirancang khusus untuk mengelola pelatihan keselamatan kerja (K3L) bagi karyawan baru dan refreshment berkala bagi karyawan lama secara digital, teratur, dan terdokumentasi."
+			a: "SADAR adalah platform e-learning mandiri yang dirancang khusus untuk mengelola pelatihan keselamatan kerja (K3L) bagi karyawan baru dan induksi karyawan berkala bagi karyawan lama secara digital, teratur, dan terdokumentasi."
 		},
 		{
 			q: "Bagaimana cara sistem memastikan peserta benar-benar menonton video?",
@@ -232,7 +232,7 @@
 											<span class="font-bold font-mono tracking-wider text-base-content/60">DUMMY1</span>
 											<span class="badge badge-error badge-xs font-bold text-white">SELESAI</span>
 										</div>
-										<p class="text-[9px] font-bold truncate">Refreshment K3L Tahunan</p>
+										<p class="text-[9px] font-bold truncate">Induksi Karyawan K3L Tahunan</p>
 										<p class="text-[8px] text-base-content/65">Sesi terkunci permanen</p>
 									</div>
 								</div>

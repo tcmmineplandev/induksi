@@ -9,7 +9,22 @@ export const appModalStore = $state({
     resolve: null as ((value: any) => void) | null
 });
 
+/**
+ * Selesaikan Promise modal yang masih menggantung sebelum membuka modal baru.
+ * Tanpa ini, pemanggil yang meng-`await` modal lama tidak akan pernah lanjut
+ * (mis. tombol tetap disabled di keadaan "Memproses...").
+ */
+function settlePending() {
+    const pending = appModalStore.resolve;
+    if (!pending) return;
+    appModalStore.resolve = null;
+    if (appModalStore.type === 'confirm') pending(false);
+    else if (appModalStore.type === 'prompt') pending(null);
+    else pending(undefined);
+}
+
 export function showAppModal(title: string, message: string, copyText: string = ''): Promise<void> {
+    settlePending();
     return new Promise((resolve) => {
         appModalStore.type = 'alert';
         appModalStore.title = title;
@@ -21,6 +36,7 @@ export function showAppModal(title: string, message: string, copyText: string = 
 }
 
 export function showAppConfirm(title: string, message: string): Promise<boolean> {
+    settlePending();
     return new Promise((resolve) => {
         appModalStore.type = 'confirm';
         appModalStore.title = title;
@@ -30,13 +46,24 @@ export function showAppConfirm(title: string, message: string): Promise<boolean>
     });
 }
 
-export function showAppPrompt(title: string, placeholder: string = ''): Promise<string | null> {
+/**
+ * `usulan` mengisi kolom input, bukan sekadar jadi teks abu-abu.
+ *
+ * Sebelumnya nilai itu hanya dipasang sebagai placeholder sementara `inputValue`
+ * dibiarkan kosong. Akibatnya nama usulan terlihat seperti sudah terisi, lalu
+ * menekan Ok mengembalikan string kosong -- dan setiap pemanggil menuliskan
+ * `if (!title) return;`, sehingga aksinya batal diam-diam tanpa pesan apa pun.
+ * Semua pemanggil memang mengirim nama usulan yang siap dipakai, jadi mengisinya
+ * sekaligus adalah yang mereka maksud.
+ */
+export function showAppPrompt(title: string, usulan: string = ''): Promise<string | null> {
+    settlePending();
     return new Promise((resolve) => {
         appModalStore.type = 'prompt';
         appModalStore.title = title;
         appModalStore.message = '';
-        appModalStore.inputPlaceholder = placeholder;
-        appModalStore.inputValue = '';
+        appModalStore.inputPlaceholder = usulan;
+        appModalStore.inputValue = usulan;
         appModalStore.isOpen = true;
         appModalStore.resolve = resolve;
     });

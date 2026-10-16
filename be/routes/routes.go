@@ -16,6 +16,13 @@ func SetupRoutes(r *gin.Engine) {
 
 	api := r.Group("/api")
 
+	// Dipakai HEALTHCHECK docker-compose. Sengaja tidak menyentuh DB/Redis: yang
+	// perlu dibuktikan cuma HTTP server-nya masih melayani, dan kalau DB mati
+	// container ini memang sudah gagal duluan di config.ConnectDB() saat start.
+	api.GET("/health", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ok"})
+	})
+
 	api.POST("/testing/cleanup", handlers.TestingCleanup)
 	api.GET("/testing/get-otp", handlers.TestingGetOTP)
 
@@ -118,5 +125,12 @@ func SetupRoutes(r *gin.Engine) {
 
 		// Audit Logs Route
 		adminRoutes.GET("/audit-logs", handlers.GetAuditLogs)
+
+		// Presentasi (materi tayang instruktur). Sengaja hanya ada di jalur
+		// admin -- peserta tidak punya endpoint apa pun ke fitur ini.
+		adminRoutes.GET("/presentations", handlers.GetAllPresentations)
+		adminRoutes.POST("/presentations", handlers.UploadPresentation)
+		adminRoutes.GET("/presentations/:id", handlers.GetPresentationDetail)
+		adminRoutes.DELETE("/presentations/:id", handlers.DeletePresentation)
 	}
 }

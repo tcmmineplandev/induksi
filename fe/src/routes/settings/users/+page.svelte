@@ -5,6 +5,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { ArrowLeft, Search, XCircle, Check, Trash2 } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     type User = {
         id: number;
@@ -63,6 +64,7 @@
                     'Authorization': `Bearer ${authStore.token}`
                 }
             });
+            if (sesiHabis(res.status)) return;
             const data = await res.json();
             if (res.ok) {
                 users = data.data || [];
@@ -108,6 +110,7 @@
                     },
                     body: JSON.stringify({ role: newRole })
                 });
+                if (sesiHabis(res.status)) return;
                 const data = await res.json();
                 
                 if (res.ok) {
@@ -141,6 +144,7 @@
                         'Authorization': `Bearer ${authStore.token}`
                     }
                 });
+                if (sesiHabis(res.status)) return;
                 const data = await res.json();
                 
                 if (res.ok) {

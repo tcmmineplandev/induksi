@@ -6,6 +6,8 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal } from '$lib/stores/modal.svelte';
     import { ArrowLeft, Printer } from 'lucide-svelte';
+    import { certificateTitle } from '$lib/roomTypes';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL;
     const roomId = $page.params.id;
@@ -14,8 +16,7 @@
     let isLoading = $state(true);
     let certificateData = $state<any>(null);
 
-    // Hardcode Title based on type as requested
-    const certTitle = roomType === 'pre-test' ? "Sertifikat Pre-Test Induksi" : roomType === 'post-test' ? "Sertifikat Post-Test Induksi" : "Sertifikat Refreshment Induksi";
+    const certTitle = certificateTitle(roomType);
 
     async function loadData() {
         try {
@@ -23,6 +24,7 @@
             const res = await fetch(`${API_URL}/participant/rooms`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 const riwayat = json.data.find((m: any) => m.room_id == roomId);

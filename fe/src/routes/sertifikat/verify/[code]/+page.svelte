@@ -4,6 +4,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal } from '$lib/stores/modal.svelte';
     import { Printer } from 'lucide-svelte';
+    import { certificateTitle } from '$lib/roomTypes';
 
     const API_URL = PUBLIC_API_URL;
     const certCode = ($page.params as any).code;
@@ -128,7 +129,7 @@
             <div style="position: absolute; top: 48px; left: 48px; right: 48px; height: 110px; background-color: #4a555c; z-index: 2; display: flex; align-items: center; justify-content: center;">
                 <div style="position: absolute; top: 8px; left: 8px; right: 8px; bottom: 0; border-top: 2px solid rgba(255,255,255,0.7); border-left: 2px solid rgba(255,255,255,0.7); border-right: 2px solid rgba(255,255,255,0.7); pointer-events: none;"></div>
                 <h1 style="color: #ffffff; font-size: 42px; font-family: serif; letter-spacing: 2px; margin: 0; z-index: 3;">
-                    {certificateData.room_type === 'pre-test' ? 'Sertifikat Pre-Test Induksi' : certificateData.room_type === 'post-test' ? 'Sertifikat Post-Test Induksi' : 'Sertifikat Refreshment Induksi'}
+                    {certificateTitle(certificateData.room_type)}
                 </h1>
             </div>
 

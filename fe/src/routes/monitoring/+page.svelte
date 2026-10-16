@@ -8,6 +8,8 @@
     import 'driver.js/dist/driver.css';
     import { Trash2, Inbox, Check, Copy } from 'lucide-svelte';
     import QrCode from '$lib/components/QrCode.svelte';
+    import { copyToClipboard } from '$lib/clipboard';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL + '/admin';
 
@@ -21,6 +23,7 @@
             const res = await fetch(`${API_URL}/sessions`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const data = await res.json();
             
             if (data.success) {
@@ -145,6 +148,7 @@
                 },
                 body: JSON.stringify({ session_ids: selectedSessions })
             });
+            if (sesiHabis(res.status)) return;
             const data = await res.json();
             
             if (data.success) {
@@ -170,6 +174,7 @@
                 },
                 body: JSON.stringify({ is_active: currentStatus })
             });
+            if (sesiHabis(res.status)) return;
             const data = await res.json();
             if (!data.success) {
                 alert(data.message || 'Gagal mengubah status sesi');
@@ -190,13 +195,12 @@
     }
 
     let copiedCode = $state('');
-    function copyToClipboard(code: string) {
-        navigator.clipboard.writeText(code).then(() => {
+    function handleCopy(code: string) {
+        copyToClipboard(code).then(() => {
             copiedCode = code;
             setTimeout(() => { copiedCode = ''; }, 2000);
         });
-    }
-</script>
+    }</script>
 
 <svelte:head>
     <title>Monitoring Room | SADAR</title>
@@ -274,7 +278,7 @@
                 
                 <div class="flex items-center gap-2 mb-4 mt-2">
                     <p class="text-sm text-base-content/60 font-mono">ID: {session.id}</p>
-                    <button class="btn btn-ghost btn-xs btn-square" onclick={() => copyToClipboard(session.id)} title="Copy Code">
+                    <button class="btn btn-ghost btn-xs btn-square" onclick={() => handleCopy(session.id)} title="Copy Code">
                         {#if copiedCode === session.id}
                             <Check class="h-4 w-4 text-success" />
                         {:else}
@@ -303,7 +307,7 @@
                     <p class="text-xs uppercase font-bold text-base-content/50 tracking-widest mb-2">Room Code</p>
                     <div class="flex items-center gap-3">
                         <p class="text-4xl font-black text-primary tracking-[0.2em] font-mono">{session.id}</p>
-                        <button class="btn btn-ghost btn-circle" onclick={() => copyToClipboard(session.id)} title="Copy Code">
+                        <button class="btn btn-ghost btn-circle" onclick={() => handleCopy(session.id)} title="Copy Code">
                             {#if copiedCode === session.id}
                                 <Check class="h-6 w-6 text-success" />
                             {:else}

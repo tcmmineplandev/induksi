@@ -8,6 +8,8 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { ClipboardList, FileDown } from 'lucide-svelte';
+    import { ROOM_TYPES, roomTypeBadge, roomTypeLabel } from '$lib/roomTypes';
+    import { sesiHabis } from '$lib/session';
 
     let sessions = $state<TrainingSession[]>([]);
     let selectedSession = $state<TrainingSession | null>(null);
@@ -143,6 +145,7 @@
             const res = await fetch(`${PUBLIC_API_URL}/admin/history/sessions/${selectedSession.id}/export`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             if (!res.ok) throw new Error("Gagal mengunduh file laporan.");
             
             const blob = await res.blob();
@@ -238,9 +241,9 @@
                             <input type="text" placeholder="Cari nama, perusahaan..." class="input input-bordered input-sm w-full max-w-xs" bind:value={searchQuery} />
                             <select class="select select-bordered select-sm" bind:value={filterType}>
                                 <option value="all">Semua Materi</option>
-                                <option value="pre-test">Pre-Test</option>
-                                <option value="post-test">Post-Test</option>
-                                <option value="refreshment">Refreshment</option>
+                                {#each ROOM_TYPES as t}
+                                    <option value={t.value}>{t.label}</option>
+                                {/each}
                             </select>
                         </div>
                         <div class="flex items-center gap-2">
@@ -293,8 +296,8 @@
                                                     <div class="text-xs opacity-70">{p.department} - {p.division}</div>
                                                 </td>
                                                 <td>
-                                                    <div class="badge badge-sm badge-outline font-bold uppercase {p.room_type === 'pre-test' ? 'badge-accent' : p.room_type === 'post-test' ? 'badge-info' : p.room_type === 'refreshment' ? 'badge-secondary' : 'badge-ghost'}">
-                                                        {p.room_type || '-'}
+                                                    <div class="badge badge-sm badge-outline font-bold {roomTypeBadge(p.room_type)}">
+                                                        {roomTypeLabel(p.room_type)}
                                                     </div>
                                                 </td>
                                                 <td class="text-sm">

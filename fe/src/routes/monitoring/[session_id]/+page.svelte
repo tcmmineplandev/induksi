@@ -6,6 +6,7 @@
     import { authStore } from '$lib/stores/auth.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { ChevronLeft } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL + '/admin';
 
@@ -30,6 +31,7 @@
             const res = await fetch(`${API_URL}/sessions/${sessionId}/detail`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const data = await res.json();
             if (data.success) {
                 sessionDetail = data.data.session;

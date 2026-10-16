@@ -6,6 +6,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { Trash2, Pencil, X, Image, Info, Plus, List } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL + '/admin';
     const roomId = $page.params.id;
@@ -19,7 +20,12 @@
     
     let totalSoal = $state<any[]>([
         { question_type: 'multiple_choice', question_text: '', choice_a: '', choice_b: '', choice_c: '', choice_d: '', choice_e: '', correct_choice: [], expected_answer: '', image_url: '', time_limit: 1 }
-    ]); 
+    ]);
+
+    let perPage = 10;
+    let currentPage = $derived(Math.floor((activeTab - 1) / perPage));
+    let totalPages = $derived(Math.max(1, Math.ceil(totalSoal.length / perPage)));
+    let pagedSoal = $derived(totalSoal.slice(currentPage * perPage, currentPage * perPage + perPage));
 
     onMount(() => {
         if (!authStore.isLoggedIn || authStore.user?.role !== 'admin') {
@@ -32,6 +38,7 @@
     async function loadEditorContent() {
          try {
              const res = await fetch(`${API_URL}/rooms/${roomId}/content`, { headers: { 'Authorization': `Bearer ${authStore.token}` } });
+             if (sesiHabis(res.status)) return;
              const json = await res.json();
              if (json.success) {
                 activeMateri = json.data.room;
@@ -82,6 +89,7 @@
                 slides: slides 
             })
         });
+        if (sesiHabis(res.status)) return;
         const json = await res.json();
         if (json.success) {
             showAppModal("Sukses", "Berhasil! Semua soal tersimpan.");
@@ -115,6 +123,7 @@
                 body: formData 
             });
 
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 // Kunci URL permanen dari server ke array soal saat ini
@@ -208,16 +217,24 @@
                         </div>
                     </div>
 
-                    <div class="flex flex-col sm:flex-row gap-3 mb-6 items-start sm:items-center">
-                        <div class="tabs tabs-box flex-1 bg-base-200/50 p-2 sm:p-3 shadow-sm rounded-xl border border-base-300 overflow-x-auto w-full sm:w-auto">
-                            {#each totalSoal as s, index}
-                                <input type="radio" name="my_tabs_1" class="tab font-bold text-lg px-6" aria-label="Soal {index + 1}" checked={activeTab === (index + 1)} onchange={() => activeTab = (index + 1)} />
-                            {/each}
+                    <div class="flex flex-col gap-3 mb-6">
+                        <div class="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                            <div class="tabs tabs-box flex-1 bg-base-200/50 p-2 sm:p-3 shadow-sm rounded-xl border border-base-300 overflow-x-auto flex-nowrap w-full sm:w-auto">
+                                {#each pagedSoal as s, index}
+                                    {@const realIndex = currentPage * perPage + index}
+                                    <input type="radio" name="my_tabs_1" class="tab font-bold text-lg px-6" aria-label="Soal {realIndex + 1}" checked={activeTab === (realIndex + 1)} onchange={() => activeTab = (realIndex + 1)} />
+                                {/each}
+                            </div>
+                            <button onclick={hapusSoal} class="btn btn-outline btn-error bg-base-100 hover:bg-error hover:text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap">
+                                <Trash2 class="h-5 w-5" />
+                                Hapus Soal
+                            </button>
                         </div>
-                        <button onclick={hapusSoal} class="btn btn-outline btn-error bg-base-100 hover:bg-error hover:text-white shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all whitespace-nowrap">
-                            <Trash2 class="h-5 w-5" />
-                            Hapus Soal
-                        </button>
+                        <div class="flex items-center justify-center gap-3">
+                            <button class="btn btn-sm btn-outline" disabled={currentPage === 0} onclick={() => activeTab = (currentPage - 1) * perPage + 1}>« Sebelumnya</button>
+                            <span class="text-xs font-bold text-base-content/70">Halaman {currentPage + 1} / {totalPages}</span>
+                            <button class="btn btn-sm btn-outline" disabled={currentPage + 1 >= totalPages} onclick={() => activeTab = (currentPage + 1) * perPage + 1}>Selanjutnya »</button>
+                        </div>
                     </div>
 
             <div class="w-full flex flex-col items-center mb-8 relative group">

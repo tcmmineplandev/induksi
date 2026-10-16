@@ -21,7 +21,7 @@ import (
 func CreateRoom(c *gin.Context) {
 	var input struct {
 		Title string `json:"title" binding:"required"`
-		Type  string `json:"type" binding:"required,oneof=pre-test post-test refreshment"`
+		Type  string `json:"type" binding:"required,oneof=pre-test post-test refreshment training-ddt"`
 	}
 
 	if err := c.ShouldBindJSON(&input); err != nil {

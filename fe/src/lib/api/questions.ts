@@ -1,4 +1,5 @@
 import { authStore } from '$lib/stores/auth.svelte';
+import { sesiHabis } from '$lib/session';
 
 // Sesuaikan dengan URL backend Anda, atau gunakan env variable jika ada
 const API_BASE = 'http://172.26.200.91:7500/api';
@@ -15,6 +16,10 @@ async function fetchWithAuth(endpoint: string, options: RequestInit = {}) {
         ...options,
         headers
     });
+
+    if (sesiHabis(response.status)) {
+        throw new Error('Sesi Anda sudah berakhir. Silakan masuk kembali.');
+    }
 
     const result = await response.json();
     if (!response.ok) {

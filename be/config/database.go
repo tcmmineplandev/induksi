@@ -53,6 +53,9 @@ func RunMigrations() {
 		&models.SessionModule{},
 		&models.Certificate{},
 		&models.AuditLog{},
+		// Fitur Presentasi (materi tayang instruktur, terpisah dari alur room):
+		&models.Presentation{},
+		&models.PresentationSlide{},
 	)
 	if err != nil {
 		log.Fatalf("Gagal migrasi database: %v", err)

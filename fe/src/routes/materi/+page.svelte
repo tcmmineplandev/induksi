@@ -1,16 +1,23 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { onMount, onDestroy } from 'svelte';
     import { goto } from '$app/navigation';
     import { authStore } from '$lib/stores/auth.svelte';
     import { showAppModal, showAppConfirm, showAppPrompt } from '$lib/stores/modal.svelte';
     import { PUBLIC_API_URL } from '$env/static/public';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
+    import { dismissActiveTour } from '$lib/tour';
     import { Trash2, Plus } from 'lucide-svelte';
+    import { ROOM_TYPES, roomTypeBadge, roomTypeLabel } from '$lib/roomTypes';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL + '/admin';
 
     let daftarMateri = $state<any[]>([]);
+    // Tur "modul masih kosong" vs "modul sudah ada" hanya boleh diputuskan setelah
+    // fetch selesai. Tanpa ini, admin yang sudah punya modul tetap kebagian tur
+    // versi kosong karena daftarMateri masih [] saat efeknya pertama kali jalan.
+    let hasLoadedMateri = $state(false);
     let selectedRooms = $state<number[]>([]);
     let filterMode = $state<string>('semua');
     let filteredMateri = $derived(
@@ -31,14 +38,16 @@
     });
     let isTourInitialized = false;
 
+    let tourTimeout: ReturnType<typeof setTimeout> | undefined;
+
     $effect(() => {
-        if (authStore.user?.role === 'admin' && !isTourInitialized) {
+        if (authStore.user?.role === 'admin' && hasLoadedMateri && !isTourInitialized) {
             const hasSeenMateriEmptyTour = localStorage.getItem('hasSeenAdminMateriEmptyTour');
             const hasSeenMateriPopulatedTour = localStorage.getItem('hasSeenAdminMateriPopulatedTour');
 
             if (daftarMateri.length === 0 && !hasSeenMateriEmptyTour) {
                 isTourInitialized = true;
-                setTimeout(() => {
+                tourTimeout = setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
                         nextBtnText: 'Mengerti',
@@ -47,7 +56,7 @@
                         steps: [
                             {
                                 element: '#tour-fab-buat',
-                                popover: { title: 'Langkah 1: Buat Modul Baru', description: 'Daftar modul Anda saat ini masih kosong. Silakan klik tombol (+) ini untuk membuat modul Pre-Test, Post-Test, atau Refreshment baru terlebih dahulu.', side: 'top', align: 'center' }
+                                popover: { title: 'Langkah 1: Buat Modul Baru', description: 'Daftar modul Anda saat ini masih kosong. Silakan klik tombol (+) ini untuk membuat modul Pre-Test, Post-Test, Induksi Karyawan, atau Training DDT baru terlebih dahulu.', side: 'top', align: 'center' }
                             }
                         ],
                         onDestroyStarted: () => {
@@ -59,7 +68,7 @@
                 }, 1000);
             } else if (daftarMateri.length > 0 && !hasSeenMateriPopulatedTour) {
                 isTourInitialized = true;
-                setTimeout(() => {
+                tourTimeout = setTimeout(() => {
                     const driverObj = driver({
                         showProgress: true,
                         nextBtnText: 'Lanjut &rarr;',
@@ -86,6 +95,13 @@
         }
     });
 
+    onDestroy(() => {
+        // Jangan biarkan tur menyala (atau tetap menyala) di halaman berikutnya
+        // kalau user keburu pindah — overlay-nya mengunci klik di halaman tujuan.
+        if (tourTimeout) clearTimeout(tourTimeout);
+        dismissActiveTour();
+    });
+
     function handleLogout() {
         authStore.logout();
         goto('/login');
@@ -94,23 +110,32 @@
     async function fetchMateri() {
         try {
             const res = await fetch(`${API_URL}/rooms`, { headers: { 'Authorization': `Bearer ${authStore.token}` } });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) daftarMateri = json.data || [];
-        } catch (err) { console.error(err); }
+        } catch (err) {
+            console.error(err);
+        } finally {
+            hasLoadedMateri = true;
+        }
     }
 
-    async function buatMateriBaru(jenis: string) {
-        const title = await showAppPrompt(`Masukkan Judul Materi ${jenis}:`, `Pelatihan ${jenis} Baru`);
+    // `label` cuma untuk teks yang dilihat admin; `type` adalah slug yang dikirim
+    // ke server. Keduanya dipisah karena label seperti "Training DDT" atau
+    // "Induksi Karyawan" tidak sama dengan slug-nya kalau sekadar di-lowercase.
+    async function buatMateriBaru(type: string, label: string) {
+        const title = await showAppPrompt(`Masukkan Judul Materi ${label}:`, `Pelatihan ${label} Baru`);
         if (!title) return;
         try {
             const res = await fetch(`${API_URL}/rooms`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
-                body: JSON.stringify({ title: title, type: jenis.toLowerCase() })
+                body: JSON.stringify({ title: title, type: type })
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
-                showAppModal("Sukses", `Berhasil membuat materi ${jenis}!`);
+                showAppModal("Sukses", `Berhasil membuat materi ${label}!`);
                 fetchMateri();
                 (document.activeElement as HTMLElement)?.blur();
             } else { showAppModal("Error", "Gagal: " + json.error); }
@@ -127,6 +152,7 @@
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
                 body: JSON.stringify({ title: title, room_ids: selectedRooms })
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 showAppModal("Sukses", "Sesi pelatihan baru berhasil dibuat! Silakan bagikan kode sesi ini kepada peserta.", json.data.code);
@@ -146,6 +172,7 @@
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${authStore.token}` },
                 body: JSON.stringify({ room_ids: selectedRooms })
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 showAppModal("Sukses", "Modul berhasil dihapus.");
@@ -184,9 +211,9 @@
             {/if}
             <div class="join shadow-lg">
                 <button onclick={() => filterMode = 'semua'} class="join-item btn btn-sm sm:btn-md {filterMode === 'semua' ? 'btn-neutral' : 'bg-base-100'}">Semua</button>
-                <button onclick={() => filterMode = 'pre-test'} class="join-item btn btn-sm sm:btn-md {filterMode === 'pre-test' ? 'btn-accent' : 'bg-base-100'}">Pre-Test</button>
-                <button onclick={() => filterMode = 'post-test'} class="join-item btn btn-sm sm:btn-md {filterMode === 'post-test' ? 'btn-primary' : 'bg-base-100'}">Post-Test</button>
-                <button onclick={() => filterMode = 'refreshment'} class="join-item btn btn-sm sm:btn-md {filterMode === 'refreshment' ? 'btn-secondary' : 'bg-base-100'}">Refreshment</button>
+                {#each ROOM_TYPES as t}
+                    <button onclick={() => filterMode = t.value} class="join-item btn btn-sm sm:btn-md {filterMode === t.value ? t.btn : 'bg-base-100'}">{t.label}</button>
+                {/each}
             </div>
         </div>
     </div>
@@ -205,7 +232,7 @@
                         </label>
                     </div>
                     <button onclick={() => goto(`/materi/${materi.type.toLowerCase()}/${materi.id}`)} class="card-body p-5 text-left group w-full cursor-pointer">
-                        <div class="badge {materi.type === 'pre-test' ? 'badge-accent' : materi.type === 'post-test' ? 'badge-primary' : 'badge-secondary'} mb-2 capitalize">{materi.type}</div>
+                        <div class="badge {roomTypeBadge(materi.type)} mb-2">{roomTypeLabel(materi.type)}</div>
                         <h2 class="card-title text-xl group-hover:text-primary transition-colors pr-12 leading-tight">{materi.title}</h2>
                         <div class="flex justify-between items-end mt-4 w-full">
                             <p class="text-xs opacity-50 font-mono">ID: {materi.id}</p>
@@ -233,8 +260,8 @@
         </button>
 
         <div class="flex flex-col-reverse items-center gap-3 transition-all duration-300 origin-bottom {fabOpen ? 'scale-100 opacity-100 translate-y-0' : 'scale-50 opacity-0 pointer-events-none translate-y-10'}">
-            <button onclick={() => buatMateriBaru('Post-Test')} class="btn btn-circle btn-primary tooltip tooltip-left shadow-xl" data-tip="Buat Post-Test"><span class="font-bold">PO</span></button>
-            <button onclick={() => buatMateriBaru('Pre-Test')} class="btn btn-circle btn-accent tooltip tooltip-left shadow-xl" data-tip="Buat Pre-Test"><span class="font-bold">PRE</span></button>
-            <button onclick={() => buatMateriBaru('Refreshment')} class="btn btn-circle btn-secondary tooltip tooltip-left shadow-xl" data-tip="Buat Refreshment"><span class="font-bold">RF</span></button>
+            {#each ROOM_TYPES as t}
+                <button onclick={() => buatMateriBaru(t.value, t.label)} class="btn btn-circle {t.btn} tooltip tooltip-left shadow-xl" data-tip="Buat {t.label}"><span class="font-bold text-xs">{t.short}</span></button>
+            {/each}
         </div>
     </div>

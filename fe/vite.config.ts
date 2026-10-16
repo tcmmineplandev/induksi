@@ -23,9 +23,19 @@ export default defineConfig({
 		port: 7300,
 		strictPort: true,
 		proxy: {
+			// `changeOrigin` sengaja TIDAK dinyalakan. Opsi itu menimpa header Host
+			// menjadi 127.0.0.1:7500, padahal backend menyusun URL berkas unggahan
+			// dari Host tersebut (lihat handlers/room.go & handlers/presentation.go).
+			// Akibatnya gambar tersimpan sebagai http://127.0.0.1:7500/... dan browser
+			// mencarinya di mesin pemakai, bukan di server. Dengan Host asli
+			// dibiarkan, URL yang tersimpan mengikuti alamat yang dipakai pemakai.
 			'/api': {
-				target: 'http://127.0.0.1:7500',
-				changeOrigin: true
+				target: 'http://127.0.0.1:7500'
+			},
+			// Berkas unggahan disajikan backend lewat r.Static("/uploads", ...).
+			// Diteruskan juga supaya gambar/video/slide bisa dimuat dari dev server.
+			'/uploads': {
+				target: 'http://127.0.0.1:7500'
 			}
 		}
 	}

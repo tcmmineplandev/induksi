@@ -6,6 +6,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { Trash2, Plus, Info, Video, HelpCircle, Inbox, FileEdit } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL + '/admin';
     const roomId = $page.params.id;
@@ -16,6 +17,11 @@
     
     let slides = $state<any[]>([]); 
     let activeSlide = $state(0);
+
+    let perPage = 10;
+    let currentPage = $derived(Math.floor(activeSlide / perPage));
+    let totalPages = $derived(Math.max(1, Math.ceil(slides.length / perPage)));
+    let pagedSlides = $derived(slides.slice(currentPage * perPage, currentPage * perPage + perPage));
 
     let time = $state(0);
     let duration = $state(0);
@@ -48,6 +54,7 @@
     async function loadEditorContent() {
         try {
             const res = await fetch(`${API_URL}/rooms/${roomId}/content`, { headers: { 'Authorization': `Bearer ${authStore.token}` } });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 activeMateri = json.data.room;
@@ -92,6 +99,7 @@
                     slides: slides 
                 })
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 showAppModal("Sukses", "Berhasil! Semua sequence tersimpan.");
@@ -149,6 +157,7 @@
                     body: formData 
                 });
                 
+                if (sesiHabis(res.status)) return;
                 const json = await res.json();
                 if (!json.success) {
                     throw new Error(json.error || "Gagal mengunggah potongan video");
@@ -262,21 +271,23 @@
                                     <input type="checkbox" class="toggle toggle-primary toggle-sm" checked={activeMateri.question_limit > 0} onchange={(e) => activeMateri.question_limit = e.currentTarget.checked ? 1 : 0} />
                                 </label>
                             </div>
-                        <span class="badge badge-secondary badge-lg shadow-sm capitalize font-semibold whitespace-nowrap">Mode: Refreshment</span>
+                        <span class="badge badge-secondary badge-lg shadow-sm  font-semibold whitespace-nowrap">Mode: Induksi Karyawan</span>
                     </div>
                 </div>
 
                 {#if slides.length > 0}
-                    <div class="flex flex-col sm:flex-row gap-3 mb-6 items-start sm:items-center">
-                    <div class="tabs tabs-box flex-1 bg-base-200/50 p-2 sm:p-3 shadow-sm rounded-xl border border-base-300 overflow-x-auto w-full sm:w-auto">
-                        {#each slides as slide, index}
-                            <button onclick={() => { activeSlide = index; if(slide.type === 'video') resetVideoState(); }} class="tab font-bold text-lg px-6 {activeSlide === index ? 'tab-active' : ''} flex items-center gap-2 transition-all">
+                    <div class="flex flex-col gap-3 mb-6">
+                    <div class="flex flex-col sm:flex-row gap-3 items-start sm:items-center">
+                    <div class="tabs tabs-box flex-1 bg-base-200/50 p-2 sm:p-3 shadow-sm rounded-xl border border-base-300 overflow-x-auto flex-nowrap w-full sm:w-auto">
+                        {#each pagedSlides as slide, index}
+                            {@const realIndex = currentPage * perPage + index}
+                            <button onclick={() => { activeSlide = realIndex; if(slide.type === 'video') resetVideoState(); }} class="tab font-bold text-lg px-6 {activeSlide === realIndex ? 'tab-active' : ''} flex items-center gap-2 transition-all">
                                 {#if slide.type === 'video'}
                                     <Video class="h-4 w-4" />
-                                    {getLabelTab(index)}
+                                    {getLabelTab(realIndex)}
                                 {:else}
                                     <HelpCircle class="h-4 w-4" />
-                                    {getLabelTab(index)}
+                                    {getLabelTab(realIndex)}
                                 {/if}
                             </button>
                         {/each}
@@ -286,6 +297,12 @@
                         <Trash2 class="h-5 w-5" />
                         Hapus Slide
                     </button>
+                </div>
+                <div class="flex items-center justify-center gap-3">
+                    <button class="btn btn-sm btn-outline" disabled={currentPage === 0} onclick={() => activeSlide = (currentPage - 1) * perPage}>« Sebelumnya</button>
+                    <span class="text-xs font-bold text-base-content/70">Halaman {currentPage + 1} / {totalPages}</span>
+                    <button class="btn btn-sm btn-outline" disabled={currentPage + 1 >= totalPages} onclick={() => activeSlide = (currentPage + 1) * perPage}>Selanjutnya »</button>
+                </div>
                 </div>
 
             <div class="card bg-base-100 shadow-md border border-base-300 min-h-[400px] relative overflow-hidden">

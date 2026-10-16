@@ -6,6 +6,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal, showAppConfirm } from '$lib/stores/modal.svelte';
     import { ArrowLeft } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL;
     let roomId = $state<string | null>(null);
@@ -13,6 +14,9 @@
     // --- STATE DARI DATABASE ---
     let activeMateri = $state<any>(null);
     let totalSoal = $state<any[]>([]);
+    // Dibedakan dari `activeMateri` supaya modul tanpa soal / gagal dimuat
+    // tidak berakhir sebagai spinner yang berputar selamanya.
+    let isLoadingContent = $state(true);
     let videoSrc = $state('');
 
     // --- STATE UJIAN ---
@@ -37,6 +41,7 @@
             const res = await fetch(`${API_URL}/participant/rooms/${roomId}`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             
             if (json.success) {
@@ -50,6 +55,8 @@
         } catch (err) {
             showAppModal("Error", "Koneksi gagal saat memuat materi.");
             goto('/dashboard');
+        } finally {
+            isLoadingContent = false;
         }
     }
 
@@ -78,6 +85,7 @@
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
             
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 showAppModal("Sukses", "Selamat! Anda telah menyelesaikan ujian ini.");
@@ -115,8 +123,16 @@
 
     <main class="flex-grow flex flex-col items-center justify-start p-4 sm:p-6 lg:p-8 mt-4 w-full max-w-5xl mx-auto gap-6">
         
-        {#if !activeMateri || totalSoal.length === 0}
+        {#if isLoadingContent}
             <div class="flex justify-center mt-20"><span class="loading loading-spinner loading-lg text-primary"></span></div>
+        {:else if !activeMateri || totalSoal.length === 0}
+            <div class="w-full max-w-2xl mt-20 mx-auto text-center bg-base-100 border border-base-300 rounded-box p-10 shadow-sm">
+                <h2 class="text-2xl font-bold mb-3">Materi belum siap</h2>
+                <p class="text-base-content/70 mb-6">
+                    {activeMateri ? 'Admin belum menambahkan soal pada modul ini.' : 'Materi tidak ditemukan atau Anda tidak memiliki akses.'}
+                </p>
+                <button class="btn btn-primary" onclick={() => goto('/dashboard')}>Kembali ke Dasbor</button>
+            </div>
         {:else}
 
             {#if activeMateri.type === 'refreshment' && videoSrc}

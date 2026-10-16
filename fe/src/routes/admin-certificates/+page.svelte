@@ -5,6 +5,7 @@
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
     import { Search, FileText, FileDown } from 'lucide-svelte';
+    import { ROOM_TYPES, roomTypeBadge, roomTypeLabel } from '$lib/roomTypes';
 
     let certificates = $state<any[]>([]);
     let loading = $state(true);
@@ -95,9 +96,9 @@
     <div class="flex flex-col sm:flex-row gap-3 w-full md:w-auto items-center" id="tour-cert-search">
         <select class="select select-bordered select-sm w-full sm:w-auto" bind:value={roomType}>
             <option value="all">Semua Tipe</option>
-            <option value="pre-test">Pre-Test</option>
-            <option value="post-test">Post-Test</option>
-            <option value="refreshment">Refreshment</option>
+            {#each ROOM_TYPES as t}
+                <option value={t.value}>{t.label}</option>
+            {/each}
         </select>
         <div class="relative w-full sm:w-80">
             <Search class="h-5 w-5 absolute left-3 top-3 text-base-content/50" />
@@ -146,7 +147,7 @@
                                     <div class="text-xs opacity-70">{cert.department}</div>
                                 </td>
                                 <td>
-                                    <span class="badge badge-sm {cert.room_type === 'pre-test' ? 'badge-accent' : cert.room_type === 'post-test' ? 'badge-primary' : 'badge-secondary'} uppercase font-bold">{cert.room_type}</span>
+                                    <span class="badge badge-sm {roomTypeBadge(cert.room_type)} font-bold">{roomTypeLabel(cert.room_type)}</span>
                                     <div class="text-[10px] opacity-70 mt-1 truncate max-w-[150px]">{cert.room_title}</div>
                                 </td>
                                 <td>

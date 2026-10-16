@@ -5,53 +5,87 @@
 	import { authStore } from '$lib/stores/auth.svelte';
     import QrCode from '$lib/components/QrCode.svelte';
     import { appModalStore, hideAppModal, handleModalOk } from '$lib/stores/modal.svelte';
+    import { copyToClipboard } from '$lib/clipboard';
     import { themeStore, initTheme, toggleTheme } from '$lib/stores/theme.svelte';
+    import { installTourGuard, dismissActiveTour } from '$lib/tour';
     import { onMount } from 'svelte';
     import { driver } from 'driver.js';
     import 'driver.js/dist/driver.css';
     import Lenis from 'lenis';
     import { 
-        Menu, Bell, Sun, Moon, Info, LayoutDashboard, 
+        Menu, Bell, Sun, Moon, Info, LayoutDashboard,
         BookOpen,         Activity, History, Award, FileText, Settings, Copy,
-        X, Globe, MessageCircle, Check
+        X, Globe, MessageCircle, Check, Presentation
     } from 'lucide-svelte';
 
 	let { children } = $props();
     let isCompact = $state(true);
     let modalCopied = $state(false);
     let isLoggingOut = $state(false);
+    let appModalEl = $state<HTMLDialogElement | null>(null);
 
     // Transisi halaman yang halus (View Transitions API)
+    // DILEWATI untuk navigasi lintas layout publik <-> privat (login/logout/SSO callback),
+    // karena DOM berubah total saat transisi sehingga navigasi hang dan layar "stuck".
     onNavigate((navigation) => {
-        if (!document.startViewTransition) return;
+        // Tur yang masih terbuka akan ikut terbawa ke halaman berikutnya dan
+        // mengunci pointer-events di sana (elemen target-nya sudah tidak ada).
+        dismissActiveTour();
+
+        if (!document.startViewTransition || navigation.willUnload) return;
+
+        const to = navigation.to?.url.pathname ?? '';
+        const from = navigation.from?.url.pathname ?? '';
+        const authPages = ['/login', '/register', '/auth/callback'];
+        if (authPages.includes(to) || authPages.includes(from)) return;
+
+        // Tab tidak terlihat -> browser pasti skip transisinya, jadi jangan mulai sama sekali.
+        if (document.visibilityState === 'hidden') return;
+
         return new Promise((resolve) => {
-            document.startViewTransition(async () => {
+            const transition = document.startViewTransition(async () => {
                 resolve();
-                await navigation.complete;
+                // Selama callback ini belum selesai, overlay ::view-transition menutupi
+                // halaman dan memblokir semua klik. Kalau navigation.complete tidak
+                // pernah settle (navigasi dibatalkan/di-redirect di onMount), halaman
+                // terlihat sudah jadi tapi mati total sampai ditekan F5. Batasi waktunya.
+                await Promise.race([
+                    navigation.complete.catch(() => {}),
+                    new Promise((done) => setTimeout(done, 1500))
+                ]);
             });
+
+            // Transisi bisa di-skip (tab jadi hidden, navigasi baru menimpa yang lama).
+            // Promise ready/finished/updateCallbackDone akan reject; tanpa catch ini
+            // muncul "Uncaught (in promise) DOMException: Skipped ViewTransition".
+            transition.ready.catch(() => {});
+            transition.finished.catch(() => {});
+            // Kalau callback-nya tidak pernah jalan, resolve() manual supaya navigasi
+            // tidak menggantung selamanya. resolve() kedua kali tidak berefek.
+            transition.updateCallbackDone.catch(() => resolve());
         });
     });
 
     function copyModalText() {
         if (!appModalStore.copyText) return;
-        navigator.clipboard.writeText(appModalStore.copyText);
+        copyToClipboard(appModalStore.copyText);
         modalCopied = true;
         setTimeout(() => { modalCopied = false; }, 2000);
     }
 
     $effect(() => {
-        const dialog = document.getElementById('global_app_modal') as HTMLDialogElement;
-        if (dialog) {
-            if (appModalStore.isOpen) {
-                dialog.showModal();
-            } else {
-                dialog.close();
-            }
+        const dialog = appModalEl;
+        if (!dialog) return;
+        if (appModalStore.isOpen) {
+            if (!dialog.open) dialog.showModal();
+        } else if (dialog.open) {
+            dialog.close();
         }
     });
 
     onMount(() => {
         initTheme();
+        return installTourGuard();
     });
 
     $effect(() => {
@@ -297,6 +331,12 @@
                         </button>
                     </li>
                     <li>
+                        <button class="{$page.url.pathname.startsWith('/presentasi') ? 'text-primary font-bold' : 'text-base-content font-medium'}" onclick={() => goto('/presentasi')}>
+                            <Presentation class="my-1.5 inline-block size-5 shrink-0" />
+                            {#if !isCompact}<span class="ml-2 whitespace-nowrap">Presentasi</span>{/if}
+                        </button>
+                    </li>
+                    <li>
                         <button class="{$page.url.pathname.startsWith('/monitoring') ? 'text-primary font-bold' : 'text-base-content font-medium'}" onclick={() => goto('/monitoring')}>
                             <Activity class="my-1.5 inline-block size-5 shrink-0" />
                             {#if !isCompact}<span class="ml-2 whitespace-nowrap">Monitoring Room</span>{/if}
@@ -331,14 +371,38 @@
             </div>
         </div>
     </div>
+{:else}
+    <!-- PUBLIC PAGES (Login, Register, Complete Profile) -->
+    {@render children()}
+{/if}
 
-<!-- GLOBAL APP MODAL -->
-<dialog id="global_app_modal" class="modal modal-bottom sm:modal-middle" onclose={hideAppModal}>
+<!-- GLOBAL APP MODAL — selalu dirender, termasuk di halaman publik (/login, /register,
+     /qr, /sertifikat/verify). Sebelumnya dialog ini hanya ada di dalam cabang layout
+     privat, jadi showAppModal() dari halaman publik tidak pernah muncul dan Promise-nya
+     tidak pernah resolve — tombol "Daftar" nyangkut selamanya di "Memproses...". -->
+<dialog bind:this={appModalEl} id="global_app_modal" class="modal modal-bottom sm:modal-middle" onclose={hideAppModal}>
   <div class="modal-box">
     <h3 class="text-lg font-bold">{appModalStore.title}</h3>
     
     {#if appModalStore.type === 'prompt'}
-        <input type="text" bind:value={appModalStore.inputValue} placeholder={appModalStore.inputPlaceholder} class="input input-bordered w-full mt-4" autofocus />
+        <!-- Input ini di luar <form method="dialog"> milik tombol Ok, jadi Enter tidak
+             mengirim apa pun secara bawaan. Tanpa penanganan di bawah, mengetik judul
+             lalu menekan Enter terasa "tidak terjadi apa-apa", dan kalau dialog lalu
+             ditutup, Promise-nya selesai dengan null sehingga aksi pemanggil (mis.
+             unggah PDF) batal diam-diam. -->
+        <input
+            type="text"
+            bind:value={appModalStore.inputValue}
+            placeholder={appModalStore.inputPlaceholder}
+            class="input input-bordered w-full mt-4"
+            onkeydown={(e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleModalOk();
+                }
+            }}
+            autofocus
+        />
     {:else}
         <div class="py-4">
             <p class="whitespace-pre-line">{appModalStore.message}</p>
@@ -379,7 +443,3 @@
     <button onclick={hideAppModal}>tutup</button>
   </form>
 </dialog>
-{:else}
-    <!-- PUBLIC PAGES (Login, Register, Complete Profile) -->
-    {@render children()}
-{/if}

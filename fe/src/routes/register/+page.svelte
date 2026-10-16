@@ -28,19 +28,27 @@
         }
 
         isLoading = true;
+
+        let result: Awaited<ReturnType<typeof registerUser>>;
         try {
-            const result = await registerUser({ name, email, password });
-            if ('requires_otp' in result && result.requires_otp) {
-                await showAppModal('Registrasi Sukses', 'Silakan login untuk memasukkan kode OTP dari email Anda.');
-                goto('/login');
-            } else if ('token' in result) {
-                authStore.setAuth(result.token, result.user);
-                goto('/dashboard');
-            }
+            result = await registerUser({ name, email, password });
         } catch (err) {
             errorMessage = err instanceof ApiError ? err.message : 'Gagal mendaftar. Coba lagi.';
-        } finally {
             isLoading = false;
+            return;
+        }
+
+        // Akun sudah terbuat di server. Lepas state loading di sini, JANGAN di
+        // finally setelah `await showAppModal(...)` — kalau modal-nya tidak sempat
+        // ditutup, tombol tersangkut di "Memproses..." padahal registrasi berhasil.
+        isLoading = false;
+
+        if ('requires_otp' in result && result.requires_otp) {
+            await showAppModal('Registrasi Sukses', 'Silakan login untuk memasukkan kode OTP dari email Anda.');
+            goto('/login');
+        } else if ('token' in result) {
+            authStore.setAuth(result.token, result.user);
+            goto('/dashboard');
         }
     }
 </script>
@@ -84,7 +92,7 @@
             
             <h1 class="text-5xl font-bold">Buat akun baru!</h1>
             <p class="py-6 text-base-content/80 max-w-lg">
-                Daftarkan diri Anda untuk mulai mengikuti Pre-Test, Post-Test, dan Refreshment. Pastikan Anda menggunakan nama sesuai identitas asli.
+                Daftarkan diri Anda untuk mulai mengikuti Pre-Test, Post-Test, Induksi Karyawan, dan Training DDT. Pastikan Anda menggunakan nama sesuai identitas asli.
             </p>
         </div>
         

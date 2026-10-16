@@ -5,6 +5,7 @@
     import { PUBLIC_API_URL } from '$env/static/public';
     import { showAppModal } from '$lib/stores/modal.svelte';
     import { ArrowLeft, FileText, BadgeCheck } from 'lucide-svelte';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL;
     let riwayatLulus = $state<any[]>([]);
@@ -15,6 +16,7 @@
             const res = await fetch(`${API_URL}/participant/rooms`, {
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 // Filter hanya yang sudah selesai (sesuai status dashboard)

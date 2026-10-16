@@ -8,6 +8,8 @@
     import 'driver.js/dist/driver.css';
     import { PlusCircle, Trash2, BookOpen, ScanLine, Keyboard, Camera } from 'lucide-svelte';
     import { Html5Qrcode } from 'html5-qrcode';
+    import { roomTypeBadge, roomTypeLabel } from '$lib/roomTypes';
+    import { sesiHabis } from '$lib/session';
 
     const API_URL = PUBLIC_API_URL; 
 
@@ -84,6 +86,9 @@
                 fetch(`${API_URL}/participant/certificates`, { headers: { 'Authorization': `Bearer ${authStore.token}` } })
             ]);
             
+            if (sesiHabis(roomsRes.status)) return;
+            if (sesiHabis(certRes.status)) return;
+
             const roomsJson = await roomsRes.json();
             const certJson = await certRes.json();
             
@@ -126,7 +131,7 @@
                         steps: [
                             {
                                 element: '#tour-tambah-materi',
-                                popover: { title: 'Tambah Materi', description: 'Klik tombol ini untuk memasukkan Kode Sesi pelatihan (Pre-Test / Post-Test / Refreshment) yang diberikan oleh instruktur.', side: 'bottom', align: 'center' }
+                                popover: { title: 'Tambah Materi', description: 'Klik tombol ini untuk memasukkan Kode Sesi pelatihan (Pre-Test / Post-Test / Induksi Karyawan / Training DDT) yang diberikan oleh instruktur.', side: 'bottom', align: 'center' }
                             },
                             {
                                 element: '#tour-materi-list',
@@ -174,6 +179,7 @@
                 body: JSON.stringify({ code: cleanedCode })
             });
             
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             
             if (json.success) {
@@ -203,6 +209,7 @@
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 goto(`/room/${type}/${roomId}`);
@@ -224,6 +231,7 @@
                 method: 'POST',
                 headers: { 'Authorization': `Bearer ${authStore.token}` }
             });
+            if (sesiHabis(res.status)) return;
             const json = await res.json();
             if (json.success) {
                 showAppModal("Sukses", json.message);
@@ -299,7 +307,7 @@
                 {#each listMateriPeserta as materi}
                     <div class="card bg-base-100 border border-base-300/80 rounded-xl p-6 flex flex-col justify-between transition-all duration-300 hover:border-primary/80 hover:-translate-y-0.5 shadow-none">
                         <div>
-                            <span class="badge badge-sm font-mono tracking-wider font-bold rounded uppercase {materi.Room?.type === 'pre-test' ? 'badge-accent' : materi.Room?.type === 'post-test' ? 'badge-primary' : 'badge-secondary'}">{materi.Room?.type || '-'}</span>
+                            <span class="badge badge-sm tracking-wide font-bold rounded {roomTypeBadge(materi.Room?.type)}">{roomTypeLabel(materi.Room?.type)}</span>
                             <h3 class="text-xl font-bold text-base-content leading-snug mt-3">{materi.Room?.title || 'Materi Tanpa Judul'}</h3>
                         </div>
                         
